@@ -82,9 +82,9 @@ impl TaskGraph {
             .collect();
 
         indexed_positions.sort_by(|a, b| {
-            let y_diff = a.1.y.partial_cmp(&b.1.y).unwrap();
+            let y_diff = a.1.y.total_cmp(&b.1.y);
             if y_diff == std::cmp::Ordering::Equal {
-                a.1.x.partial_cmp(&b.1.x).unwrap()
+                a.1.x.total_cmp(&b.1.x)
             } else {
                 y_diff
             }

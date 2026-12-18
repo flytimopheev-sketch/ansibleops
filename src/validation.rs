@@ -1,5 +1,3 @@
-use crate::models::Lang;
-
 /// Ошибка валидации ввода пользователя.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ValidationError {
@@ -58,8 +56,10 @@ pub fn validate_port(port: &str) -> Result<u16, ValidationError> {
     if port.is_empty() {
         return Err(ValidationError::Empty("порт".into()));
     }
-    let n: u16 = port.parse().map_err(|_| ValidationError::InvalidPort(port.into()))?;
-    if n == 0 || n > 65535 {
+    let n: u16 = port
+        .parse()
+        .map_err(|_| ValidationError::InvalidPort(port.into()))?;
+    if n == 0 {
         return Err(ValidationError::InvalidPort(port.into()));
     }
     Ok(n)
@@ -110,12 +110,20 @@ pub fn validate_hosts(hosts: &str) -> Result<(), ValidationError> {
     Ok(())
 }
 
-/// Нормализует язык интерфейса.
-pub fn normalize_lang(input: &str) -> Lang {
-    match input.to_lowercase().trim() {
-        "ru" | "русский" | "russian" => Lang::Ru,
-        _ => Lang::En,
+/// Нормализует путь: обрезает пробелы и кавычки, раскрывает `~`.
+pub fn normalize_path(path: &str) -> String {
+    let path = path.trim().trim_matches('"').trim_matches('\'');
+    if path == "~" {
+        return dirs::home_dir()
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.to_string());
     }
+    if let Some(rest) = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\")) {
+        if let Some(home) = dirs::home_dir() {
+            return home.join(rest).to_string_lossy().into_owned();
+        }
+    }
+    path.to_string()
 }
 
 #[cfg(test)]

@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Генерирует криптографически стойкий bearer-токен (24 случайных байта, hex-кодировка).
 pub fn generate_token() -> String {
@@ -9,20 +9,59 @@ pub fn generate_token() -> String {
     let mut rng = rand::thread_rng();
     let mut buf = [0u8; 24];
     rng.fill_bytes(&mut buf);
-    let mut hex = Vec::with_capacity(48);
+    let mut hex = String::with_capacity(48);
     for &b in &buf {
-        hex.push(HEX_CHARS[(b >> 4) as usize]);
-        hex.push(HEX_CHARS[(b & 0x0F) as usize]);
+        hex.push(HEX_CHARS[(b >> 4) as usize] as char);
+        hex.push(HEX_CHARS[(b & 0x0F) as usize] as char);
     }
-    String::from_utf8(hex).expect("hex is valid utf-8")
+    hex
 }
 
-/// Извлекает bearer-токен из заголовка `Authorization: Bearer <token>` HTTP-запроса.
-fn extract_bearer_token(req: &str) -> Option<&str> {
-    req.lines()
-        .find(|line| line.to_ascii_lowercase().starts_with("authorization:"))
-        .and_then(|line| line.split_once(':'))
-        .and_then(|(_, value)| value.trim().strip_prefix("Bearer "))
+/// Извлекает bearer-токен из заголовка `Authorization: Bearer <token>`.
+/// Схема и имя заголовка сравниваются без учёта регистра.
+pub fn extract_bearer_token(req: &str) -> Option<&str> {
+    for line in req.lines() {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        if !name.trim().eq_ignore_ascii_case("authorization") {
+            continue;
+        }
+        let mut parts = value.trim().splitn(2, char::is_whitespace);
+        let scheme = parts.next().unwrap_or_default();
+        if !scheme.eq_ignore_ascii_case("bearer") {
+            return None;
+        }
+        return Some(parts.next().unwrap_or_default().trim());
+    }
+    None
+}
+
+/// Сравнение секретов без раннего выхода (защита от timing-атак).
+fn constant_time_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn history_json(history_dir: &str) -> String {
+    let mut items = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(history_dir) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().and_then(|s| s.to_str()) == Some("json") {
+                items.push(e.file_name().to_string_lossy().into_owned());
+            }
+        }
+    }
+    items.sort();
+    serde_json::to_string(&items).unwrap_or_else(|_| "[]".to_string())
 }
 
 /// Безопасный мини-веб-сервер: только GET, bearer-токен, лог запросов.
@@ -46,9 +85,11 @@ pub fn start(port: u16, bind_addr: &str, token: &str, history_dir: String) -> Re
                 Ok(s) => s,
                 Err(_) => continue,
             };
+            let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
+            let _ = s.set_write_timeout(Some(Duration::from_secs(3)));
             let mut buf = Vec::new();
             let mut chunk = [0u8; 1024];
-            // Читаем до конца заголовков (ограничение 64 КБ)
+            // Читаем до конца заголовков (ограничение 64 КБ).
             loop {
                 match s.read(&mut chunk) {
                     Ok(0) | Err(_) => break,
@@ -60,32 +101,44 @@ pub fn start(port: u16, bind_addr: &str, token: &str, history_dir: String) -> Re
                     }
                 }
             }
-            let req = String::from_utf8_lossy(&buf).to_string();
-            let first_line = req.lines().next().unwrap_or("").to_string();
-            let (method, path) = {
-                let mut it = first_line.split_whitespace();
-                (
-                    it.next().unwrap_or("").to_string(),
-                    it.next().unwrap_or("").to_string(),
-                )
-            };
-            let authorized = !token.is_empty()
-                && extract_bearer_token(&req) == Some(token);
-            let (status, body, ctype) = match (method.as_str(), authorized) {
-                ("GET", true) if path.starts_with("/api/history") => {
-                    let mut items = Vec::new();
-                    if let Ok(rd) = std::fs::read_dir(&history_dir) {
-                        for e in rd.flatten() { items.push(format!("\"{}\"", e.file_name().to_string_lossy())); }
-                    }
-                    (200u16, format!("[{}]", items.join(",")), "application/json")
+            let req = String::from_utf8_lossy(&buf);
+            let first_line = req.lines().next().unwrap_or_default();
+            let mut parts = first_line.split_whitespace();
+            let method = parts.next().unwrap_or_default();
+            let path = parts.next().unwrap_or_default();
+            let path_only = path.split('?').next().unwrap_or(path);
+            let authorized = !token.is_empty() && {
+                match extract_bearer_token(&req) {
+                    Some(candidate) => constant_time_eq(candidate, &token),
+                    None => false,
                 }
-                ("GET", true) => (
-                    200,
-                    "<html><body style='background:#1a1b26;color:#c0caf5;font-family:sans-serif'><h1>⚡ AnsibleOps Web API</h1><p>Status: <b style='color:#9ece6a'>online</b></p><p><a style='color:#7aa2f7' href='/api/history'>/api/history</a></p></body></html>".to_string(),
-                    "text/html",
-                ),
-                (_, false) => (401, "{\"error\":\"unauthorized\"}".into(), "application/json"),
-                _ => (405, "{\"error\":\"method not allowed — только GET (read-only)\"}".into(), "application/json"),
+            };
+            let (status, body, ctype) = if !authorized {
+                (
+                    401u16,
+                    "{\"error\":\"unauthorized\"}".to_string(),
+                    "application/json",
+                )
+            } else if method != "GET" {
+                (
+                    405,
+                    "{\"error\":\"method not allowed — только GET (read-only)\"}".to_string(),
+                    "application/json",
+                )
+            } else {
+                match path_only {
+                    "/" | "/api" | "/api/" => (
+                        200,
+                        "<html><body style='background:#1a1b26;color:#c0caf5;font-family:sans-serif'><h1>⚡ AnsibleOps Web API</h1><p>Status: <b style='color:#9ece6a'>online</b></p><p><a style='color:#7aa2f7' href='/api/history'>/api/history</a></p></body></html>".to_string(),
+                        "text/html",
+                    ),
+                    "/api/history" => (200, history_json(&history_dir), "application/json"),
+                    _ => (
+                        404,
+                        "{\"error\":\"not found\"}".to_string(),
+                        "application/json",
+                    ),
+                }
             };
             if let Some(lp) = &log_path {
                 if let Ok(mut lg) = std::fs::OpenOptions::new()
@@ -111,10 +164,19 @@ pub fn start(port: u16, bind_addr: &str, token: &str, history_dir: String) -> Re
             let reason = match status {
                 200 => "OK",
                 401 => "Unauthorized",
+                404 => "Not Found",
                 405 => "Method Not Allowed",
-                _ => "Not Found",
+                _ => "Internal Server Error",
             };
-            let resp = format!("HTTP/1.1 {} {}\r\nContent-Type: {}; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", status, reason, ctype, body.len(), body);
+            let auth_header = if status == 401 {
+                "WWW-Authenticate: Bearer\r\n"
+            } else {
+                ""
+            };
+            let resp = format!(
+                "HTTP/1.1 {status} {reason}\r\nContent-Type: {ctype}; charset=utf-8\r\n{auth_header}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
             let _ = s.write_all(resp.as_bytes());
         }
     });
@@ -134,20 +196,20 @@ mod tests {
 
     #[test]
     fn test_generate_token_is_unique() {
-        let t1 = generate_token();
-        let t2 = generate_token();
-        assert_ne!(t1, t2);
+        assert_ne!(generate_token(), generate_token());
     }
 
     #[test]
     fn test_extract_bearer_token() {
-        let req = "GET /api/history HTTP/1.1\r\nAuthorization: Bearer abc123\r\nHost: localhost\r\n";
+        let req =
+            "GET /api/history HTTP/1.1\r\nAuthorization: Bearer abc123\r\nHost: localhost\r\n";
         assert_eq!(extract_bearer_token(req), Some("abc123"));
     }
 
     #[test]
     fn test_extract_bearer_token_case_insensitive() {
-        let req = "GET /api/history HTTP/1.1\r\nauthorization: bearer ABC123\r\nHost: localhost\r\n";
+        let req =
+            "GET /api/history HTTP/1.1\r\nauthorization: bearer ABC123\r\nHost: localhost\r\n";
         assert_eq!(extract_bearer_token(req), Some("ABC123"));
     }
 
@@ -167,5 +229,12 @@ mod tests {
     fn test_extract_bearer_token_empty_value() {
         let req = "GET /api/history HTTP/1.1\r\nAuthorization: Bearer \r\nHost: localhost\r\n";
         assert_eq!(extract_bearer_token(req), Some(""));
+    }
+
+    #[test]
+    fn test_constant_time_eq() {
+        assert!(constant_time_eq("abc", "abc"));
+        assert!(!constant_time_eq("abc", "abd"));
+        assert!(!constant_time_eq("abc", "ab"));
     }
 }

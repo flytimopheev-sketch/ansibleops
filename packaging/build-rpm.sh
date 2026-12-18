@@ -49,7 +49,8 @@ trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/${PKG_NAME}-${VERSION}"
 tar --exclude='./target' --exclude='./.git' --exclude='./dist' \
     --exclude='./.github' --exclude='./.cargo-home' \
-    --exclude='./_o1.txt' \
+    --exclude='./.toolchain' \
+    --exclude='./*.log' --exclude='./*.tmp' --exclude='./*.orig' \
     -cf - . | tar -C "$STAGE/${PKG_NAME}-${VERSION}" -xf -
 find "$STAGE" -type f \( -name '*.sh' -o -name '*.spec' -o -name '*.yml' -o -name '*.yaml' -o -name '*.toml' -o -name '*.md' \) \
     -exec sed -i 's/\r$//' {} +

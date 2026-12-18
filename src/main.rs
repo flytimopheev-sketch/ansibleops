@@ -1,20 +1,17 @@
-mod ansible;
-mod app;
-mod models;
-mod theme;
-mod ui_ops;
-mod ui_tabs;
-mod validation;
-
-use app::AnsibleApp;
+use ansibleops::app::AnsibleApp;
+use ansibleops::theme;
 
 fn main() -> eframe::Result<()> {
-    let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
+    let rt = tokio::runtime::Runtime::new().unwrap_or_else(|e| {
+        eprintln!("Не удалось создать runtime Tokio: {e}");
+        std::process::exit(1);
+    });
     let _guard = rt.enter();
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_min_inner_size([1024.0, 700.0])
+            .with_inner_size([1280.0, 820.0])
+            .with_min_inner_size([1100.0, 700.0])
             .with_title(format!("{} v{}", theme::APP_NAME, theme::APP_VERSION)),
         ..Default::default()
     };
@@ -27,9 +24,11 @@ fn main() -> eframe::Result<()> {
             let mut fonts = egui::FontDefinitions::default();
             let candidates = [
                 "C:\\Windows\\Fonts\\seguiemj.ttf",
+                "C:\\Windows\\Fonts\\SegoeUIEmoji.ttf",
                 "/usr/share/fonts/google-noto-emoji/NotoColorEmoji.ttf",
                 "/usr/share/fonts/noto-cjk/NotoColorEmoji.ttf",
                 "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
+                "/usr/share/fonts/noto/NotoColorEmoji.ttf",
             ];
             for path in candidates {
                 if let Ok(data) = std::fs::read(path) {

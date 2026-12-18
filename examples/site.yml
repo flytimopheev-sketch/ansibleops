@@ -1,0 +1,18 @@
+---
+- name: Базовый playbook AnsibleOps
+  hosts: webservers
+  become: true
+  tasks:
+    - name: Проверить доступность хостов
+      ansible.builtin.ping:
+
+    - name: Убедиться, что nginx установлен
+      ansible.builtin.package:
+        name: nginx
+        state: present
+
+    - name: Запустить и включить nginx
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true

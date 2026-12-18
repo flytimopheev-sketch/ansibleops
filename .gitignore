@@ -1,5 +1,6 @@
 /target
 /dist
+/.toolchain
 *.rpm
 *.tar.gz
 SHA256SUMS
@@ -7,3 +8,6 @@ SHA256SUMS
 .vscode/
 .idea/
 *.log
+*.tmp
+*.orig
+.DS_Store

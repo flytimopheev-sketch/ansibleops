@@ -4,7 +4,8 @@ use std::sync::RwLock;
 pub const APP_NAME: &str = "AnsibleOps";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const APP_REPO: &str = "https://github.com/flytimopheev-sketch/ansibleops";
-pub const AUTHOR_EMAIL: &str = "flytimopheev-sketch@users.noreply.github.com";
+pub const AUTHOR_EMAIL: &str = "flytimopheev@gmail.com";
+pub const AUTHOR_NAME: &str = "flytimopheev";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Palette {
@@ -24,170 +25,263 @@ pub struct Palette {
 }
 
 impl Palette {
-    pub const fn cosmic() -> Self {
+    /// Основная тема по умолчанию: тёплый графит вместо почти чёрного фона.
+    pub const fn graphite() -> Self {
         Self {
-            bg: Color32::from_rgb(35, 33, 44),
-            bg_deep: Color32::from_rgb(28, 26, 37),
-            surface: Color32::from_rgb(48, 46, 60),
-            surface_hi: Color32::from_rgb(64, 62, 80),
-            text: Color32::from_rgb(222, 220, 235),
-            text_muted: Color32::from_rgb(150, 148, 170),
-            blue: Color32::from_rgb(122, 162, 247),
-            purple: Color32::from_rgb(187, 154, 247),
-            green: Color32::from_rgb(158, 206, 106),
-            red: Color32::from_rgb(247, 118, 142),
-            orange: Color32::from_rgb(255, 158, 100),
-            cyan: Color32::from_rgb(125, 207, 255),
+            bg: Color32::from_rgb(48, 54, 70),
+            bg_deep: Color32::from_rgb(34, 39, 54),
+            surface: Color32::from_rgb(59, 67, 88),
+            surface_hi: Color32::from_rgb(76, 86, 111),
+            text: Color32::from_rgb(242, 244, 250),
+            text_muted: Color32::from_rgb(180, 189, 210),
+            blue: Color32::from_rgb(138, 180, 255),
+            purple: Color32::from_rgb(201, 167, 255),
+            green: Color32::from_rgb(169, 217, 119),
+            red: Color32::from_rgb(255, 122, 144),
+            orange: Color32::from_rgb(255, 194, 122),
+            cyan: Color32::from_rgb(134, 215, 255),
             light: false,
         }
     }
+
     pub const fn violet() -> Self {
         Self {
-            bg: Color32::from_rgb(54, 37, 92),
-            bg_deep: Color32::from_rgb(44, 29, 78),
-            surface: Color32::from_rgb(70, 52, 110),
-            surface_hi: Color32::from_rgb(88, 68, 132),
-            text: Color32::from_rgb(232, 225, 250),
-            text_muted: Color32::from_rgb(170, 158, 205),
-            blue: Color32::from_rgb(140, 170, 255),
-            purple: Color32::from_rgb(200, 160, 255),
-            green: Color32::from_rgb(160, 220, 140),
-            red: Color32::from_rgb(255, 130, 160),
-            orange: Color32::from_rgb(255, 170, 120),
-            cyan: Color32::from_rgb(140, 215, 255),
+            bg: Color32::from_rgb(59, 45, 98),
+            bg_deep: Color32::from_rgb(43, 32, 73),
+            surface: Color32::from_rgb(75, 59, 121),
+            surface_hi: Color32::from_rgb(93, 74, 145),
+            text: Color32::from_rgb(242, 237, 255),
+            text_muted: Color32::from_rgb(190, 179, 220),
+            blue: Color32::from_rgb(162, 187, 255),
+            purple: Color32::from_rgb(210, 177, 255),
+            green: Color32::from_rgb(174, 226, 153),
+            red: Color32::from_rgb(255, 145, 173),
+            orange: Color32::from_rgb(255, 197, 145),
+            cyan: Color32::from_rgb(158, 225, 255),
             light: false,
         }
     }
+
     pub const fn lavender() -> Self {
         Self {
-            bg: Color32::from_rgb(210, 195, 246),
-            bg_deep: Color32::from_rgb(222, 210, 250),
-            surface: Color32::from_rgb(196, 180, 235),
-            surface_hi: Color32::from_rgb(180, 162, 222),
-            text: Color32::from_rgb(40, 32, 66),
-            text_muted: Color32::from_rgb(90, 80, 130),
-            blue: Color32::from_rgb(70, 110, 200),
-            purple: Color32::from_rgb(110, 70, 190),
-            green: Color32::from_rgb(70, 140, 70),
-            red: Color32::from_rgb(200, 60, 90),
-            orange: Color32::from_rgb(200, 110, 40),
-            cyan: Color32::from_rgb(40, 130, 190),
+            bg: Color32::from_rgb(242, 238, 251),
+            bg_deep: Color32::from_rgb(232, 225, 247),
+            surface: Color32::from_rgb(255, 255, 255),
+            surface_hi: Color32::from_rgb(221, 211, 242),
+            text: Color32::from_rgb(33, 26, 53),
+            text_muted: Color32::from_rgb(99, 91, 122),
+            blue: Color32::from_rgb(58, 92, 180),
+            purple: Color32::from_rgb(104, 62, 180),
+            green: Color32::from_rgb(52, 120, 52),
+            red: Color32::from_rgb(180, 45, 75),
+            orange: Color32::from_rgb(175, 90, 30),
+            cyan: Color32::from_rgb(25, 110, 165),
             light: true,
         }
     }
-    pub const fn vanilla() -> Self {
+
+    pub const fn sand() -> Self {
         Self {
-            bg: Color32::from_rgb(241, 254, 200),
-            bg_deep: Color32::from_rgb(248, 255, 220),
-            surface: Color32::from_rgb(228, 242, 180),
-            surface_hi: Color32::from_rgb(214, 230, 160),
-            text: Color32::from_rgb(50, 58, 30),
-            text_muted: Color32::from_rgb(105, 115, 75),
-            blue: Color32::from_rgb(60, 110, 190),
-            purple: Color32::from_rgb(120, 80, 180),
-            green: Color32::from_rgb(80, 140, 60),
-            red: Color32::from_rgb(200, 70, 80),
-            orange: Color32::from_rgb(190, 120, 40),
-            cyan: Color32::from_rgb(40, 140, 170),
+            bg: Color32::from_rgb(246, 243, 232),
+            bg_deep: Color32::from_rgb(236, 231, 214),
+            surface: Color32::from_rgb(255, 253, 246),
+            surface_hi: Color32::from_rgb(221, 214, 192),
+            text: Color32::from_rgb(42, 43, 36),
+            text_muted: Color32::from_rgb(106, 107, 92),
+            blue: Color32::from_rgb(45, 95, 175),
+            purple: Color32::from_rgb(105, 65, 165),
+            green: Color32::from_rgb(60, 125, 45),
+            red: Color32::from_rgb(180, 55, 65),
+            orange: Color32::from_rgb(170, 95, 25),
+            cyan: Color32::from_rgb(25, 120, 145),
             light: true,
         }
     }
 }
 
-pub static PALETTE: RwLock<Palette> = RwLock::new(Palette::cosmic());
+pub static PALETTE: RwLock<Palette> = RwLock::new(Palette::graphite());
 
-#[allow(dead_code)]
 pub fn c_bg() -> Color32 {
-    PALETTE.read().unwrap().bg
+    PALETTE.read().unwrap_or_else(|e| e.into_inner()).bg
 }
 pub fn c_bgd() -> Color32 {
-    PALETTE.read().unwrap().bg_deep
+    PALETTE.read().unwrap_or_else(|e| e.into_inner()).bg_deep
 }
 pub fn c_surf() -> Color32 {
-    PALETTE.read().unwrap().surface
+    PALETTE.read().unwrap_or_else(|e| e.into_inner()).surface
 }
 pub fn c_surfh() -> Color32 {
-    PALETTE.read().unwrap().surface_hi
+    PALETTE.read().unwrap_or_else(|e| e.into_inner()).surface_hi
 }
 pub fn c_tx() -> Color32 {
-    PALETTE.read().unwrap().text
+    PALETTE.read().unwrap_or_else(|e| e.into_inner()).text
 }
 pub fn c_tm() -> Color32 {
-    PALETTE.read().unwrap().text_muted
+    PALETTE.read().unwrap_or_else(|e| e.into_inner()).text_muted
 }
 pub fn c_blue() -> Color32 {
-    PALETTE.read().unwrap().blue
+    PALETTE.read().unwrap_or_else(|e| e.into_inner()).blue
 }
 pub fn c_purple() -> Color32 {
-    PALETTE.read().unwrap().purple
+    PALETTE.read().unwrap_or_else(|e| e.into_inner()).purple
 }
 pub fn c_green() -> Color32 {
-    PALETTE.read().unwrap().green
+    PALETTE.read().unwrap_or_else(|e| e.into_inner()).green
 }
 pub fn c_red() -> Color32 {
-    PALETTE.read().unwrap().red
+    PALETTE.read().unwrap_or_else(|e| e.into_inner()).red
 }
 pub fn c_orange() -> Color32 {
-    PALETTE.read().unwrap().orange
+    PALETTE.read().unwrap_or_else(|e| e.into_inner()).orange
 }
 pub fn c_cyan() -> Color32 {
-    PALETTE.read().unwrap().cyan
+    PALETTE.read().unwrap_or_else(|e| e.into_inner()).cyan
 }
 
-pub const THEME_NAMES: [&str; 4] = ["Cosmic", "Violet", "Lavender", "Vanilla"];
+pub const THEME_NAMES: [&str; 4] = ["Graphite", "Violet", "Lavender", "Sand"];
 
-pub fn apply_theme(ctx: &Context, idx: usize) {
-    let p = match idx % 4 {
-        0 => Palette::cosmic(),
+pub fn palette_for(idx: usize) -> Palette {
+    match idx % 4 {
+        0 => Palette::graphite(),
         1 => Palette::violet(),
         2 => Palette::lavender(),
-        _ => Palette::vanilla(),
-    };
-    *PALETTE.write().unwrap() = p;
+        _ => Palette::sand(),
+    }
+}
+
+pub fn apply_theme(ctx: &Context, idx: usize) {
+    let p = palette_for(idx);
+    *PALETTE.write().unwrap_or_else(|e| e.into_inner()) = p;
+
     let mut v = if p.light {
         egui::Visuals::light()
     } else {
         egui::Visuals::dark()
     };
     v.panel_fill = p.bg;
-    v.window_fill = p.bg_deep;
-    v.extreme_bg_color = p.bg_deep;
+    v.window_fill = p.bg;
+    v.extreme_bg_color = p.surface;
     v.faint_bg_color = p.surface;
     v.widgets.noninteractive.bg_fill = p.surface;
+    v.widgets.noninteractive.weak_bg_fill = p.surface;
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.surface_hi);
     v.widgets.inactive.bg_fill = p.surface;
+    v.widgets.inactive.weak_bg_fill = p.surface;
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, p.surface_hi);
     v.widgets.hovered.bg_fill = p.surface_hi;
+    v.widgets.hovered.weak_bg_fill = p.surface_hi;
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, p.blue.gamma_multiply(0.75));
     v.widgets.active.bg_fill = p.surface_hi;
+    v.widgets.active.weak_bg_fill = p.surface_hi;
+    v.widgets.active.bg_stroke = Stroke::new(1.0_f32, p.blue);
     v.widgets.noninteractive.fg_stroke.color = p.text;
     v.widgets.inactive.fg_stroke.color = p.text;
     v.widgets.hovered.fg_stroke.color = p.text;
     v.widgets.active.fg_stroke.color = p.text;
-    v.selection.bg_fill = p.blue.gamma_multiply(0.35);
+    v.selection.bg_fill = p.blue.gamma_multiply(0.30);
     v.selection.stroke.color = p.blue;
-    v.window_rounding = Rounding::same(12.0);
-    v.window_shadow = Default::default();
+    v.hyperlink_color = p.blue;
+    v.warn_fg_color = p.orange;
+    v.error_fg_color = p.red;
+    v.window_rounding = Rounding::same(14.0);
+    v.menu_rounding = Rounding::same(12.0);
+    v.window_shadow = egui::epaint::Shadow {
+        offset: Vec2::new(0.0, 8.0),
+        blur: 28.0,
+        spread: 0.0,
+        color: Color32::from_black_alpha(if p.light { 40 } else { 120 }),
+    };
+    v.popup_shadow = v.window_shadow;
     v.window_stroke = Stroke::new(1.0_f32, p.surface_hi);
-    v.widgets.noninteractive.rounding = Rounding::same(8.0);
-    v.widgets.inactive.rounding = Rounding::same(8.0);
-    v.widgets.hovered.rounding = Rounding::same(8.0);
-    v.widgets.active.rounding = Rounding::same(8.0);
+    for widget in [
+        &mut v.widgets.noninteractive,
+        &mut v.widgets.inactive,
+        &mut v.widgets.hovered,
+        &mut v.widgets.active,
+    ] {
+        widget.rounding = Rounding::same(9.0);
+    }
     ctx.set_visuals(v);
+
     let mut style = (*ctx.style()).clone();
     style
         .text_styles
-        .insert(TextStyle::Body, FontId::proportional(14.0));
+        .insert(TextStyle::Body, FontId::proportional(14.5));
     style
         .text_styles
         .insert(TextStyle::Button, FontId::proportional(14.0));
     style
         .text_styles
-        .insert(TextStyle::Heading, FontId::proportional(20.0));
+        .insert(TextStyle::Heading, FontId::proportional(21.0));
     style
         .text_styles
-        .insert(TextStyle::Small, FontId::proportional(12.0));
+        .insert(TextStyle::Small, FontId::proportional(12.5));
     style
         .text_styles
-        .insert(TextStyle::Monospace, FontId::monospace(13.0));
-    style.spacing.item_spacing = Vec2::new(8.0, 8.0);
-    style.spacing.button_padding = Vec2::new(12.0, 7.0);
+        .insert(TextStyle::Monospace, FontId::monospace(13.5));
+    style.spacing.item_spacing = Vec2::new(10.0, 10.0);
+    style.spacing.button_padding = Vec2::new(14.0, 8.0);
+    style.spacing.interact_size = Vec2::new(24.0, 24.0);
+    style.spacing.slider_width = 150.0;
+    style.spacing.combo_width = 170.0;
     ctx.set_style(style);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn channel(c: u8) -> f32 {
+        let c = c as f32 / 255.0;
+        if c <= 0.03928 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    }
+
+    fn luminance(c: Color32) -> f32 {
+        0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
+    }
+
+    fn contrast(a: Color32, b: Color32) -> f32 {
+        let (la, lb) = (luminance(a), luminance(b));
+        let (hi, lo) = if la > lb { (la, lb) } else { (lb, la) };
+        (hi + 0.05) / (lo + 0.05)
+    }
+
+    #[test]
+    fn theme_names_are_unique() {
+        let mut names = THEME_NAMES.to_vec();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), THEME_NAMES.len());
+    }
+
+    #[test]
+    fn primary_text_has_good_contrast() {
+        for idx in 0..4 {
+            let p = palette_for(idx);
+            let ratio = contrast(p.text, p.bg);
+            assert!(ratio >= 7.0, "theme {idx} contrast too low: {ratio:.2}");
+            let muted = contrast(p.text_muted, p.bg);
+            assert!(
+                muted >= 4.5,
+                "theme {idx} muted contrast too low: {muted:.2}"
+            );
+        }
+    }
+
+    #[test]
+    fn accents_are_visible_on_surfaces() {
+        for idx in 0..4 {
+            let p = palette_for(idx);
+            for accent in [p.blue, p.green, p.orange, p.red] {
+                assert!(
+                    contrast(accent, p.surface) >= 2.2,
+                    "theme {idx} accent is too faint"
+                );
+            }
+        }
+    }
 }

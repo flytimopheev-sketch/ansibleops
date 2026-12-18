@@ -1,6 +1,6 @@
 %global debug_package %{nil}
 
-%global ansibleops_version 1.2.0
+%global ansibleops_version 1.3.0
 %global ansibleops_release 1
 
 Name:           ansibleops
@@ -13,7 +13,7 @@ URL:            https://github.com/flytimopheev-sketch/ansibleops
 Source0:        %{name}-%{ansibleops_version}.tar.gz
 
 BuildArch:      x86_64
-BuildRequires:  cargo >= 1.70
+BuildRequires:  cargo >= 1.88
 BuildRequires:  rust
 BuildRequires:  gcc
 BuildRequires:  make
@@ -21,7 +21,6 @@ BuildRequires:  pkgconfig
 BuildRequires:  libX11-devel
 BuildRequires:  libxcb-devel
 BuildRequires:  mesa-libGL-devel
-BuildRequires:  oniguruma-devel
 BuildRequires:  findutils
 
 Requires:       libX11
@@ -54,8 +53,8 @@ install -D -m 0644 packaging/ansibleops.desktop %{buildroot}%{_datadir}/applicat
 install -D -m 0644 logo.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/ansibleops.svg
 install -D -m 0644 LICENSE %{buildroot}%{_datadir}/licenses/%{name}/LICENSE
 install -D -m 0644 README.md %{buildroot}%{_datadir}/doc/%{name}/README.md
-
-install -D -m 0644 packaging/ansibleops.service %{buildroot}%{_unitdir}/ansibleops.service
+install -d %{buildroot}%{_datadir}/%{name}
+cp -a examples %{buildroot}%{_datadir}/%{name}/examples
 
 %check
 # %{__ldd} на EL7 падает с "fg: no job control" — вызываем ldd напрямую.
@@ -67,8 +66,12 @@ ldd %{buildroot}%{_bindir}/ansibleops
 %{_bindir}/ansibleops
 %{_datadir}/applications/ansibleops.desktop
 %{_datadir}/icons/hicolor/scalable/apps/ansibleops.svg
-%{_unitdir}/ansibleops.service
+%{_datadir}/%{name}/examples
 
 %changelog
+* Sun Nov 15 2026 flytimopheev <flytimopheev@gmail.com> - 1.3.0-1
+- Modern graphite-first UI, wider labeled sidebar, lighter work area
+- Settings window, improved About, new tests and version 1.3.0
 * Wed Oct 21 2026 flytimopheev-sketch <flytimopheev-sketch@users.noreply.github.com> - 1.2.0-1
 - Initial RPM release of AnsibleOps built for RED OS 7 / EL7.
+

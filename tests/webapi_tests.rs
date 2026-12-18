@@ -1,4 +1,4 @@
-use ansibleops::ansible::webapi::{generate_token, extract_bearer_token};
+use ansibleops::ansible::webapi::{extract_bearer_token, generate_token};
 
 #[test]
 fn test_token_is_48_hex_chars() {

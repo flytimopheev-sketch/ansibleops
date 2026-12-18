@@ -2,17 +2,164 @@ use crate::models::{CompCheck, WfStep};
 
 /// Белый список безопасных символов для аргументов shell-команд.
 /// Запрещает `; & | ` $ ( ) { } < > \n \r и другие управляющие символы.
-fn sanitize_shell_arg(input: &str) -> String {
+pub fn sanitize_shell_arg(input: &str) -> String {
     input
         .chars()
         .filter(|c| {
             c.is_ascii_alphanumeric()
-                || matches!(
-                    c,
-                    '-' | '_' | '.' | '/' | ' ' | ':' | '@' | ',' | '='
-                )
+                || matches!(c, '-' | '_' | '.' | '/' | ' ' | ':' | '@' | ',' | '=' | '+')
         })
         .collect()
+}
+
+/// Строгий вариант для имени службы/пакета: только первый токен и никаких
+/// пробелов. Нужен там, где значение подставляется в одну shell-команду.
+pub fn sanitize_token(input: &str) -> String {
+    input
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':' | '@'))
+        .collect()
+}
+
+/// Экранирует произвольную строку для подстановки в POSIX shell.
+pub fn shell_quote(input: &str) -> String {
+    format!("'{}'", input.replace('\'', "'\\''"))
+}
+
+/// Проверяет поле хостов/групп перед запуском ad-hoc команды.
+pub fn validate_hosts_input(hosts: &str) -> Result<(), String> {
+    let t = hosts.trim();
+    if t.is_empty() {
+        return Err("Укажите хосты или группу".into());
+    }
+    if t.starts_with('-') || t.chars().any(|c| c.is_control()) {
+        return Err("Недопустимое значение хостов".into());
+    }
+    if t.len() > 512 {
+        return Err("Список хостов слишком длинный".into());
+    }
+    Ok(())
+}
+
+/// Проверяет шаги workflow перед запуском.
+pub fn validate_workflow(hosts: &str, steps: &[WfStep]) -> Result<(), String> {
+    validate_hosts_input(hosts)?;
+    if steps.is_empty() {
+        return Err("Добавьте хотя бы один шаг workflow".into());
+    }
+    for (i, s) in steps.iter().enumerate() {
+        match s.kind.as_str() {
+            "restart" | "check" => {
+                if sanitize_token(&s.param).is_empty() {
+                    return Err(format!("Шаг {}: укажите имя службы", i + 1));
+                }
+            }
+            "custom" if s.param.trim().is_empty() => {
+                return Err(format!("Шаг {}: укажите команду", i + 1));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Проверяет, что для шаблона операции домена заполнены нужные параметры.
+pub fn validate_domain_op(template: &str, name: &str, extra: &str) -> Result<(), String> {
+    if template.contains("{n}") && sanitize_shell_arg(name).trim().is_empty() {
+        return Err("Укажите имя пользователя/машины".into());
+    }
+    if template.contains("{e}") && sanitize_shell_arg(extra).trim().is_empty() {
+        return Err("Укажите домен/группу".into());
+    }
+    Ok(())
+}
+
+/// Проверяет список compliance-проверок перед запуском.
+pub fn validate_compliance(hosts: &str, checks: &[CompCheck]) -> Result<(), String> {
+    validate_hosts_input(hosts)?;
+    if checks.is_empty() {
+        return Err("Добавьте хотя бы одну проверку".into());
+    }
+    for (i, c) in checks.iter().enumerate() {
+        let name = c.name.trim();
+        if name.is_empty() {
+            return Err(format!("Проверка {}: укажите имя или путь", i + 1));
+        }
+        match c.kind.as_str() {
+            "service" | "package" => {
+                if sanitize_token(name).is_empty() {
+                    return Err(format!("Проверка {}: недопустимое имя", i + 1));
+                }
+            }
+            "port" => {
+                crate::validation::validate_port(name)
+                    .map_err(|e| format!("Проверка {}: {e}", i + 1))?;
+            }
+            "file" => {
+                if sanitize_shell_arg(name).trim().is_empty() {
+                    return Err(format!("Проверка {}: недопустимый путь", i + 1));
+                }
+            }
+            other => {
+                return Err(format!("Проверка {}: неизвестный тип '{other}'", i + 1));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Извлекает полезный вывод из stdout ad-hoc `ansible` (после заголовка
+/// `host | CHANGED | rc=0 >>`), либо возвращает исходный текст, если заголовка
+/// нет (например, при запуске не через Ansible).
+pub fn parse_shell_output(stdout: &str) -> String {
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut saw_header = false;
+    let mut capturing = false;
+    for line in stdout.lines() {
+        if let Some(rest) = adhoc_header_payload(line) {
+            saw_header = true;
+            capturing = true;
+            if !rest.is_empty() {
+                out_lines.push(rest.to_string());
+            }
+            continue;
+        }
+        if capturing {
+            out_lines.push(line.to_string());
+        }
+    }
+    if !saw_header {
+        return stdout.trim().to_string();
+    }
+    out_lines.join("\n").trim().to_string()
+}
+
+/// Если строка — заголовок результата ad-hoc Ansible, возвращает текст после
+/// `>>` / `=>`.
+fn adhoc_header_payload(line: &str) -> Option<&str> {
+    let (prefix, rest) = if let Some(pos) = line.find(">>") {
+        (&line[..pos], &line[pos + 2..])
+    } else {
+        let pos = line.find("=>")?;
+        (&line[..pos], &line[pos + 2..])
+    };
+    let prefix = prefix.trim_end();
+    let mut parts = prefix.split(" | ");
+    let host = parts.next()?.trim();
+    if host.is_empty() {
+        return None;
+    }
+    let status = parts.next()?.trim();
+    if !matches!(
+        status,
+        "SUCCESS" | "CHANGED" | "FAILED" | "UNREACHABLE" | "SKIPPED"
+    ) {
+        return None;
+    }
+    Some(rest.trim_start())
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -128,11 +275,15 @@ pub fn domain_catalog() -> Vec<(&'static str, &'static str, bool, bool)> {
 }
 
 pub fn comp_audit_cmd(c: &CompCheck) -> String {
+    let name = sanitize_shell_arg(&c.name);
     match c.kind.as_str() {
-        "service" => format!("systemctl is-active {}", c.name),
-        "package" => format!("rpm -q {}", c.name),
-        "port" => format!("ss -ltn | grep -q :{} && echo OPEN || echo CLOSED", c.name),
-        _ => format!("test -e {} && echo EXISTS || echo MISSING", c.name),
+        "service" => format!("systemctl is-active {}", sanitize_token(&name)),
+        "package" => format!("rpm -q {}", sanitize_token(&name)),
+        "port" => format!(
+            "ss -ltn | awk '{{print $4}}' | grep -Eq ':{}[[:space:]]*$' && echo OPEN || echo CLOSED",
+            sanitize_token(&name)
+        ),
+        _ => format!("test -e '{}' && echo EXISTS || echo MISSING", name),
     }
 }
 
@@ -146,23 +297,40 @@ pub fn comp_expected(c: &CompCheck) -> String {
 }
 
 pub fn comp_fix(c: &CompCheck) -> String {
+    let name = sanitize_shell_arg(&c.name);
     match c.kind.as_str() {
-        "service" => format!("systemctl enable --now {}", c.name),
-        "package" => format!("dnf install -y {}", c.name),
+        "service" => format!("systemctl enable --now {}", sanitize_token(&name)),
+        "package" => format!("dnf install -y {}", sanitize_token(&name)),
         "port" => format!(
             "firewall-cmd --add-port={}/tcp --permanent && firewall-cmd --reload",
-            c.name
+            sanitize_token(&name)
         ),
-        _ => format!("touch {}", c.name),
+        _ => format!("touch '{}'", name),
     }
 }
 
 pub fn comp_ok(c: &CompCheck, success: bool, out: &str) -> bool {
+    let payload = parse_shell_output(out);
+    let lines: Vec<&str> = payload
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
     match c.kind.as_str() {
-        "service" => out.contains("active"),
-        "package" => success,
-        "port" => out.contains("OPEN"),
-        _ => success,
+        // `systemctl is-active` возвращает "active", "inactive", "failed"...
+        // Важно не путать "active" с "inactive".
+        "service" => {
+            !lines.is_empty() && lines.iter().all(|l| matches!(*l, "active" | "reloading"))
+        }
+        "package" => {
+            success
+                && !payload.trim().is_empty()
+                && !payload.contains("not installed")
+                && !payload.contains("No match")
+        }
+        "port" => !lines.is_empty() && lines.iter().all(|l| *l == "OPEN"),
+        // Файл: MISSING не является успехом, даже если shell вернул rc=0.
+        _ => !lines.is_empty() && lines.iter().all(|l| *l == "EXISTS"),
     }
 }
 
@@ -228,6 +396,17 @@ pub fn profiles() -> Vec<ProfileDef> {
     ]
 }
 
+/// Генерирует playbook профиля с подстановкой целевых хостов (пусто = all).
+pub fn profile_yaml_for_hosts(p: &ProfileDef, hosts: &str) -> String {
+    let yaml = profile_yaml(p);
+    let target = hosts.trim();
+    if target.is_empty() || target == "all" {
+        yaml
+    } else {
+        yaml.replace("hosts: all", &format!("hosts: {target}"))
+    }
+}
+
 pub fn profile_yaml(p: &ProfileDef) -> String {
     let mut y = String::from("---\n- name: Профиль: ");
     y.push_str(&format!(
@@ -258,8 +437,14 @@ pub fn step_command(kind: &str, param: &str) -> (&'static str, String) {
             "tar czf /root/cfg-backup-$(date +%F-%H%M).tar.gz /etc".into(),
         ),
         "update" => ("shell", "dnf update -y".into()),
-        "restart" => ("shell", format!("systemctl restart {}", param)),
-        "check" => ("shell", format!("systemctl is-active {}", param)),
+        "restart" => (
+            "shell",
+            format!("systemctl restart {}", sanitize_token(param)),
+        ),
+        "check" => (
+            "shell",
+            format!("systemctl is-active {}", sanitize_token(param)),
+        ),
         "report" => ("shell", "hostname; uptime; df -h /; free -h".into()),
         _ => ("shell", param.to_string()),
     }
@@ -324,38 +509,67 @@ pub fn wf_default() -> Vec<WfStep> {
     ]
 }
 
+/// Оценивает правило заполнения диска по выводу команды.
+pub fn eval_disk_rule(param: &str, raw_output: &str) -> Option<String> {
+    let payload = parse_shell_output(raw_output);
+    let digits: String = payload.chars().filter(|c| c.is_ascii_digit()).collect();
+    let n: u32 = digits.parse().ok()?;
+    let th: u32 = param.trim().parse().unwrap_or(90);
+    if n >= th {
+        Some(format!("Диск заполнен на {}% (порог {}%)", n, th))
+    } else {
+        None
+    }
+}
+
+/// Оценивает правило активности службы по выводу `systemctl is-active`.
+pub fn eval_service_rule(param: &str, raw_output: &str) -> Option<String> {
+    let token = sanitize_token(param);
+    if token.is_empty() {
+        return None;
+    }
+    let payload = parse_shell_output(raw_output);
+    let lines: Vec<&str> = payload
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let is_active = !lines.is_empty() && lines.iter().all(|l| matches!(*l, "active" | "reloading"));
+    if is_active {
+        None
+    } else {
+        Some(format!("Служба '{token}' не активна"))
+    }
+}
+
 // === EVENT-ПРАВИЛА ===
-pub fn check_rule(kind: &str, param: &str, hosts: &str) -> Option<String> {
+pub fn check_rule(kind: &str, param: &str, hosts: &str, inventory: &str) -> Option<String> {
     let run = |cmd: &str| -> Option<String> {
         let o = std::process::Command::new("ansible")
             .arg(hosts)
+            .arg("-i")
+            .arg(inventory)
             .arg("-m")
             .arg("shell")
             .arg("-a")
             .arg(cmd)
+            .stdin(std::process::Stdio::null())
             .output()
             .ok()?;
-        Some(String::from_utf8_lossy(&o.stdout).trim().to_string())
+        Some(String::from_utf8_lossy(&o.stdout).into_owned())
     };
     match kind {
         "disk" => {
-            let v = run("df / --output=pcent | tail -1 | tr -dc 0-9")?;
-            let n: u32 = v.parse().unwrap_or(0);
-            let th: u32 = param.parse().unwrap_or(90);
-            if n >= th {
-                Some(format!("Диск заполнен на {}% (порог {}%)", n, th))
-            } else {
-                None
-            }
+            let raw = run("df / --output=pcent | tail -1 | tr -dc 0-9")?;
+            eval_disk_rule(param, &raw)
         }
         "service" => {
-            let safe_param = sanitize_shell_arg(param);
-            let v = run(&format!("systemctl is-active {}", safe_param)).unwrap_or_default();
-            if !v.contains("active") {
-                Some(format!("Служба '{}' не активна", param))
-            } else {
-                None
+            let safe_param = sanitize_token(param);
+            if safe_param.is_empty() {
+                return None;
             }
+            let raw = run(&format!("systemctl is-active {safe_param}"))?;
+            eval_service_rule(param, &raw)
         }
         "host" => {
             let r = crate::ansible::diagnostics::check_host(hosts, 22);
@@ -412,11 +626,119 @@ mod tests {
     }
 
     #[test]
-    fn test_check_rule_service_with_injection() {
-        // Попытка инъекции через param должна быть санитизирована
-        let result = check_rule("service", "sshd; reboot", "all");
-        // servicio с санитизированным именем не будет найден как active, но не выполнит reboot
-        assert!(result.is_some());
-        assert!(!result.unwrap().contains("reboot"));
+    fn test_sanitize_token_stops_at_injection() {
+        assert_eq!(sanitize_token("sshd; reboot"), "sshd");
+        assert_eq!(sanitize_token("sshd.service"), "sshd.service");
+        assert_eq!(sanitize_token(""), "");
+    }
+
+    #[test]
+    fn test_shell_quote_escapes_single_quotes() {
+        assert_eq!(shell_quote("/etc/passwd"), "'/etc/passwd'");
+        assert_eq!(shell_quote("a'b"), "'a'\\''b'");
+    }
+
+    #[test]
+    fn parse_shell_output_skips_ansible_header() {
+        let out = "web1 | CHANGED | rc=0 >>\nactive\n";
+        assert_eq!(parse_shell_output(out), "active");
+        let out = "web1 | CHANGED | rc=0 >> OPEN\n";
+        assert_eq!(parse_shell_output(out), "OPEN");
+        let out = "web1 | SUCCESS => {\n  \"changed\": false\n}\n";
+        assert_eq!(parse_shell_output(out), "{\n  \"changed\": false\n}");
+        assert_eq!(parse_shell_output("plain output"), "plain output");
+    }
+
+    #[test]
+    fn comp_ok_service_does_not_match_inactive() {
+        let c = CompCheck {
+            kind: "service".into(),
+            name: "sshd".into(),
+        };
+        assert!(comp_ok(&c, true, "active"));
+        assert!(comp_ok(&c, false, "web1 | CHANGED | rc=0 >>\nactive\n"));
+        assert!(!comp_ok(&c, false, "inactive"));
+        assert!(!comp_ok(&c, true, "inactive"));
+        assert!(!comp_ok(&c, true, ""));
+    }
+
+    #[test]
+    fn comp_ok_file_requires_exists() {
+        let c = CompCheck {
+            kind: "file".into(),
+            name: "/etc/hosts".into(),
+        };
+        assert!(comp_ok(&c, true, "EXISTS"));
+        assert!(!comp_ok(&c, true, "MISSING"));
+        assert!(!comp_ok(&c, false, "web1 | CHANGED | rc=0 >>\nMISSING\n"));
+    }
+
+    #[test]
+    fn comp_ok_package_and_port() {
+        let pkg = CompCheck {
+            kind: "package".into(),
+            name: "nginx".into(),
+        };
+        assert!(comp_ok(&pkg, true, "nginx-1.24.0.x86_64"));
+        assert!(!comp_ok(&pkg, false, "package nginx is not installed"));
+        assert!(!comp_ok(&pkg, false, ""));
+        let port = CompCheck {
+            kind: "port".into(),
+            name: "80".into(),
+        };
+        assert!(comp_ok(&port, true, "OPEN"));
+        assert!(!comp_ok(&port, true, "CLOSED"));
+    }
+
+    #[test]
+    fn eval_disk_rule_parses_payload_and_threshold() {
+        let raw = "web1 | CHANGED | rc=0 >>\n95\n";
+        assert_eq!(
+            eval_disk_rule("90", raw).as_deref(),
+            Some("Диск заполнен на 95% (порог 90%)")
+        );
+        assert!(eval_disk_rule("90", "web1 | CHANGED | rc=0 >>\n40\n").is_none());
+        assert!(eval_disk_rule("90", "web1 | UNREACHABLE | rc=255 >>").is_none());
+    }
+
+    #[test]
+    fn eval_service_rule_handles_inactive() {
+        let inactive = "web1 | CHANGED | rc=0 >>\ninactive\n";
+        let active = "web1 | CHANGED | rc=0 >>\nactive\n";
+        assert!(eval_service_rule("sshd", active).is_none());
+        assert!(eval_service_rule("sshd", inactive)
+            .unwrap()
+            .contains("не активна"));
+        assert!(eval_service_rule("", active).is_none());
+    }
+
+    #[test]
+    fn validators_reject_empty_or_invalid_inputs() {
+        assert!(validate_hosts_input("").is_err());
+        assert!(validate_hosts_input("all").is_ok());
+        assert!(validate_hosts_input("-bad").is_err());
+        assert!(validate_workflow("all", &[]).is_err());
+        let steps = vec![WfStep {
+            kind: "restart".into(),
+            param: " ;; ".into(),
+            retries: 1,
+            stop_on_fail: true,
+            confirm: false,
+        }];
+        assert!(validate_workflow("all", &steps).is_err());
+        assert!(validate_domain_op("passwd {n}", " ", "").is_err());
+        assert!(validate_domain_op("realm join {e}", "", "").is_err());
+        assert!(validate_domain_op("df -h", "", "").is_ok());
+        let checks = vec![CompCheck {
+            kind: "port".into(),
+            name: "notaport".into(),
+        }];
+        assert!(validate_compliance("all", &checks).is_err());
+        let checks = vec![CompCheck {
+            kind: "service".into(),
+            name: "sshd".into(),
+        }];
+        assert!(validate_compliance("all", &checks).is_ok());
+        assert!(validate_compliance("", &checks).is_err());
     }
 }

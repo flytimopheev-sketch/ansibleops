@@ -113,16 +113,15 @@ rpm -q wget
 
 # --- 5. Установка зависимостей ---------------------------------------------
 # ВАЖНО: всё ставим ОДНОЙ транзакцией.
-#  * binutils нужен >= 2.35 (иначе `as` не понимает --gdwarf-5,
-#    который требует rustc 1.91 для crate `ring`).
-#  * cargo/rust 1.91.1 нужны для edition 2021 и свежих crates.
+#  * binutils нужен >= 2.35 (иначе `as` не понимает --gdwarf-5).
+#  * cargo/rust 1.88+ нужны для edition 2021 и свежих crates.
 dnf -y install \
   ca-certificates-ru \
   git tar gzip which findutils \
   rpm-build binutils rust-srpm-macros \
   cargo rust \
   gcc gcc-c++ make pkgconfig \
-  libX11-devel libxcb-devel mesa-libGL-devel oniguruma-devel
+  libX11-devel libxcb-devel mesa-libGL-devel
 
 # --- 6. Проверка инструментов ----------------------------------------------
 rpm -q rpm rpm-libs rpm-build redos-rpm-config

@@ -44,7 +44,6 @@ fn test_hosts_validation() {
 
 #[test]
 fn test_file_path_validation() {
-    use std::path::Path;
     assert!(validate_file_path("", true).is_err());
     assert!(validate_file_path("/nonexistent/file.txt", true).is_err());
     assert!(validate_file_path("Cargo.toml", true).is_ok());
@@ -52,11 +51,7 @@ fn test_file_path_validation() {
 }
 
 #[test]
-fn test_lang_normalization() {
-    assert_eq!(normalize_lang("ru"), Lang::Ru);
-    assert_eq!(normalize_lang("Русский"), Lang::Ru);
-    assert_eq!(normalize_lang("russian"), Lang::Ru);
-    assert_eq!(normalize_lang("en"), Lang::En);
-    assert_eq!(normalize_lang("english"), Lang::En);
-    assert_eq!(normalize_lang(""), Lang::En);
+fn test_path_normalization() {
+    assert_eq!(normalize_path("  \"Cargo.toml\"  "), "Cargo.toml");
+    assert_eq!(normalize_path(""), "");
 }

@@ -2,14 +2,8 @@ use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::Instant;
 use uuid::Uuid;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub enum Lang {
-    #[default]
-    Ru,
-    En,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Tab {
@@ -34,6 +28,7 @@ pub enum Tab {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct AppConfig {
     pub inventory_path: String,
     pub playbook_path: String,
@@ -42,14 +37,27 @@ pub struct AppConfig {
     pub last_tab: Tab,
     #[serde(default)]
     pub theme: usize,
+    #[serde(default = "default_true")]
+    pub auto_scroll: bool,
+    #[serde(default = "default_toast_secs")]
+    pub toast_secs: f32,
+    #[serde(default)]
+    pub check_updates_on_start: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_toast_secs() -> f32 {
+    4.0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
 pub struct SshConfig {
     pub private_key: Option<PathBuf>,
     pub vault_password_file: Option<PathBuf>,
-    pub ask_vault_pass: bool,
-    pub ask_become_pass: bool,
     pub forks: usize,
     pub use_become: bool,
     pub become_user: String,
@@ -80,6 +88,8 @@ pub struct TaskDef {
     #[allow(dead_code)]
     pub module: String,
     pub depends_on: Vec<String>,
+    /// Индекс исходной задачи в `raw_data` (для сохранения порядка без потерь).
+    pub source_index: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -211,6 +221,8 @@ pub struct ConstructorTask {
     pub when_condition: String,
     pub register_var: String,
     pub notify_handler: String,
+    /// Черновик имени нового пользовательского параметра (UI).
+    pub new_param_key: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -311,6 +323,14 @@ impl Default for EventRule {
     }
 }
 
+/// Сработавшее событие-правило, переданное из фонового потока в UI.
+#[derive(Debug, Clone)]
+pub struct RuleHit {
+    pub rule: EventRule,
+    pub target: String,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct OpsState {
     pub hosts: String,
@@ -321,7 +341,6 @@ pub struct OpsState {
     pub domain_extra: String,
     pub profile_sel: String,
     pub wf_steps: Vec<WfStep>,
-    pub wf_running: bool,
     pub wf_confirm: bool,
     pub comp_checks: Vec<CompCheck>,
     pub comp_results: Vec<ComplianceResult>,
@@ -341,11 +360,21 @@ pub struct DiffState {
     pub scan_running: bool,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct RolesState {
     pub filter_tag: String,
     pub selected: String,
     pub target_hosts: String,
+}
+
+impl Default for RolesState {
+    fn default() -> Self {
+        Self {
+            filter_tag: String::new(),
+            selected: String::new(),
+            target_hosts: "all".into(),
+        }
+    }
 }
 
 /// Конфигурация встроенного Web API.
@@ -375,35 +404,73 @@ pub struct RpmGitConfig {
     pub git_msg: String,
 }
 
-/// Состояние пользовательского интерфейса (тема, язык, уведомления).
-#[derive(Debug, Clone, Default)]
+/// Состояние пользовательского интерфейса (тема, настройки, уведомления).
+#[derive(Debug, Clone)]
 pub struct UiState {
     pub show_about: bool,
+    pub show_settings: bool,
     pub theme_idx: usize,
-    pub lang: Lang,
     pub show_palette: bool,
     pub palette_query: String,
     pub theme_dirty: bool,
     pub auto_scroll: bool,
+    pub toast_secs: f32,
+    pub check_updates_on_start: bool,
     pub error_message: Option<String>,
     pub ansible_version: String,
     pub toasts: Vec<(String, Instant)>,
 }
 
+impl Default for UiState {
+    fn default() -> Self {
+        Self {
+            show_about: false,
+            show_settings: false,
+            theme_idx: 0,
+            show_palette: false,
+            palette_query: String::new(),
+            theme_dirty: false,
+            auto_scroll: true,
+            toast_secs: 4.0,
+            check_updates_on_start: false,
+            error_message: None,
+            ansible_version: String::new(),
+            toasts: Vec::new(),
+        }
+    }
+}
+
 /// Состояние планировщика и compliance-проверок.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug)]
 pub struct SchedulerComplianceState {
     pub sched_tasks: Vec<SchedTask>,
     pub comp_rx: Option<std::sync::mpsc::Receiver<ComplianceResult>>,
+    pub comp_running: bool,
     pub rule_rx: Option<std::sync::mpsc::Receiver<String>>,
+    pub rule_check_rx: Option<std::sync::mpsc::Receiver<Vec<RuleHit>>>,
+    pub rules_checking: bool,
     pub last_rule_check: Instant,
 }
 
+impl Default for SchedulerComplianceState {
+    fn default() -> Self {
+        Self {
+            sched_tasks: Vec::new(),
+            comp_rx: None,
+            comp_running: false,
+            rule_rx: None,
+            rule_check_rx: None,
+            rules_checking: false,
+            last_rule_check: Instant::now(),
+        }
+    }
+}
+
 /// Состояние diff-версий и runs.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 pub struct DiffVersionsState {
     pub diff: DiffState,
-    pub diff_rx: Option<std::sync::mpsc::Receiver<String>>,
+    pub diff_rx: Option<std::sync::mpsc::Receiver<Result<String, String>>>,
     pub versions: Option<crate::ansible::diff::VersionStore>,
 }
 
@@ -489,5 +556,51 @@ impl ModuleReference {
             ),
             _ => ("Модуль Ansible", "Стандартный модуль Ansible", vec![]),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_state_defaults_are_sane() {
+        let ui = UiState::default();
+        assert!(ui.auto_scroll);
+        assert!(!ui.show_settings);
+        assert_eq!(ui.toast_secs, 4.0);
+    }
+
+    #[test]
+    fn app_config_roundtrips_ui_fields() {
+        let config = AppConfig {
+            inventory_path: "inventory.ini".into(),
+            playbook_path: "site.yml".into(),
+            auto_scroll: false,
+            toast_secs: 6.0,
+            check_updates_on_start: true,
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&config).unwrap();
+        let back: AppConfig = serde_json::from_str(&json).unwrap();
+        assert!(!back.auto_scroll);
+        assert_eq!(back.toast_secs, 6.0);
+        assert!(back.check_updates_on_start);
+    }
+
+    #[test]
+    fn old_config_gets_new_field_defaults() {
+        let json = r#"{
+            "inventory_path": "inventory.ini",
+            "playbook_path": "site.yml",
+            "extra_vars": "",
+            "ssh": {},
+            "last_tab": "Run",
+            "theme": 0
+        }"#;
+        let config: AppConfig = serde_json::from_str(json).unwrap();
+        assert!(config.auto_scroll);
+        assert_eq!(config.toast_secs, 4.0);
+        assert!(!config.check_updates_on_start);
     }
 }

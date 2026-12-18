@@ -2,6 +2,7 @@ use crate::models::{SshConfig, TaskEvent, TaskStatus};
 use anyhow::Result;
 use chrono::Local;
 use std::process::Stdio;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::mpsc;
@@ -52,6 +53,7 @@ impl AnsibleRunner {
         cmd.arg(playbook)
             .arg("-i")
             .arg(inventory)
+            .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
@@ -62,6 +64,9 @@ impl AnsibleRunner {
         }
         if let Some(k) = &ssh.private_key {
             cmd.arg("--private-key").arg(k);
+        }
+        if let Some(vault) = &ssh.vault_password_file {
+            cmd.arg("--vault-password-file").arg(vault);
         }
         if ssh.use_become {
             cmd.arg("--become");
@@ -81,49 +86,132 @@ impl AnsibleRunner {
                     eprintln!("⚠️  Включён мок-режим (ANSIBLEOPS_MOCK=1): {cmd_name} не найден ({e}). Результаты НЕ настоящие.");
                     return Self::run_mock(playbook, inventory, tx).await;
                 }
-                let _ = tx.send(TaskEvent { host: "all".into(), task: "❌ Ошибка запуска".into(), status: TaskStatus::Failed, duration_ms: 0, output: format!("Не удалось запустить {cmd_name}: {e}. Установите Ansible (ansible-core) и убедитесь, что он доступен в PATH."), timestamp: Local::now() }).await;
+                let _ = tx
+                    .send(TaskEvent {
+                        host: "all".into(),
+                        task: "❌ Ошибка запуска".into(),
+                        status: TaskStatus::Failed,
+                        duration_ms: 0,
+                        output: format!(
+                            "Не удалось запустить {cmd_name}: {e}. Установите Ansible (ansible-core) и убедитесь, что он доступен в PATH."
+                        ),
+                        timestamp: Local::now(),
+                    })
+                    .await;
                 return Ok(false);
             }
         };
 
-        let stdout = child.stdout.take().ok_or_else(|| {
-            anyhow::anyhow!("не удалось получить stdout от процесса {cmd_name}")
-        })?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("не удалось получить stdout от процесса {cmd_name}"))?;
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| anyhow::anyhow!("не удалось получить stderr от процесса {cmd_name}"))?;
+
+        // stderr читаем отдельной задачей: ansible пишет туда предупреждения и
+        // часть ошибок, которые раньше терялись.
+        let err_tx = tx.clone();
+        let err_redact = redact.clone();
+        let err_task = tokio::spawn(async move {
+            let mut reader = BufReader::new(stderr).lines();
+            while let Ok(Some(line)) = reader.next_line().await {
+                let mut ev = TaskEvent {
+                    host: "stderr".into(),
+                    task: "stderr".into(),
+                    status: TaskStatus::Pending,
+                    duration_ms: 0,
+                    output: format!("stderr: {line}"),
+                    timestamp: Local::now(),
+                };
+                ev.output = Self::redact(&ev.output, &err_redact);
+                let _ = err_tx.send(ev).await;
+            }
+        });
+
         let mut reader = BufReader::new(stdout).lines();
         let mut success = true;
         let mut cancelled = false;
-        let read_timeout = std::time::Duration::from_secs(300);
-        while let Ok(Some(line)) = tokio::time::timeout(read_timeout, reader.next_line()).await {
+        let mut timed_out = false;
+        let idle_timeout = Duration::from_secs(600);
+        let mut last_output = Instant::now();
+
+        loop {
             if cancel.load(Ordering::Relaxed) {
                 cancelled = true;
                 break;
             }
-            if let Some(mut ev) = Self::parse(&line) {
-                ev.output = Self::redact(&ev.output, &redact);
-                ev.task = Self::redact(&ev.task, &redact);
-                let _ = tx.send(ev).await;
+            match tokio::time::timeout(Duration::from_millis(250), reader.next_line()).await {
+                Ok(Ok(Some(line))) => {
+                    last_output = Instant::now();
+                    let mut ev = Self::parse(&line);
+                    ev.output = Self::redact(&ev.output, &redact);
+                    ev.task = Self::redact(&ev.task, &redact);
+                    let _ = tx.send(ev).await;
+                }
+                Ok(Ok(None)) => break,
+                Ok(Err(e)) => {
+                    let _ = tx
+                        .send(TaskEvent {
+                            host: "all".into(),
+                            task: "❌ Ошибка чтения вывода".into(),
+                            status: TaskStatus::Failed,
+                            duration_ms: 0,
+                            output: e.to_string(),
+                            timestamp: Local::now(),
+                        })
+                        .await;
+                    success = false;
+                    break;
+                }
+                Err(_) => {
+                    if last_output.elapsed() > idle_timeout {
+                        timed_out = true;
+                        break;
+                    }
+                }
             }
         }
-        if cancelled {
+
+        if cancelled || timed_out {
             let _ = child.kill().await;
             let _ = child.wait().await;
+            let (status, msg) = if timed_out {
+                (
+                    TaskStatus::Failed,
+                    format!(
+                        "⏱ Нет вывода дольше {} секунд — процесс остановлен",
+                        idle_timeout.as_secs()
+                    ),
+                )
+            } else {
+                (
+                    TaskStatus::Failed,
+                    "⏹ Остановлено пользователем — процесс ansible-playbook завершён".into(),
+                )
+            };
             let _ = tx
                 .send(TaskEvent {
                     host: "all".into(),
-                    task: "⏹ Остановлено пользователем".into(),
-                    status: TaskStatus::Failed,
+                    task: "Остановка".into(),
+                    status,
                     duration_ms: 0,
-                    output: "Прервано пользователем (SIGKILL процесса ansible-playbook)".into(),
+                    output: msg,
                     timestamp: Local::now(),
                 })
                 .await;
+            let _ = tokio::time::timeout(Duration::from_secs(2), err_task).await;
             return Ok(false);
         }
+
         if let Ok(st) = child.wait().await {
             if !st.success() {
                 success = false;
             }
         }
+        let _ = tokio::time::timeout(Duration::from_secs(2), err_task).await;
         Ok(success)
     }
 
@@ -132,15 +220,24 @@ impl AnsibleRunner {
         _inventory: &str,
         tx: mpsc::Sender<TaskEvent>,
     ) -> Result<bool> {
-        let hosts = vec!["web1", "web2", "db1"];
-        let tasks = vec![
+        let hosts = ["web1", "web2", "db1"];
+        let tasks = [
             ("Gathering Facts", TaskStatus::Ok),
             ("Ping hosts", TaskStatus::Ok),
             ("Install packages", TaskStatus::Changed),
             ("Start service", TaskStatus::Ok),
         ];
 
-        let _ = tx.send(TaskEvent { host: "all".into(), task: "⚠️ MOCK-РЕЖИМ".into(), status: TaskStatus::Pending, duration_ms: 0, output: "⚠️ ansible-playbook не найден — работает MOCK-режим с фиктивными хостами web1/web2/db1. Результаты НЕ настоящие!".into(), timestamp: Local::now() }).await;
+        let _ = tx
+            .send(TaskEvent {
+                host: "all".into(),
+                task: "⚠️ MOCK-РЕЖИМ".into(),
+                status: TaskStatus::Pending,
+                duration_ms: 0,
+                output: "⚠️ ansible-playbook не найден — работает MOCK-режим с фиктивными хостами web1/web2/db1. Результаты НЕ настоящие!".into(),
+                timestamp: Local::now(),
+            })
+            .await;
         let _ = tx
             .send(TaskEvent {
                 host: "all".into(),
@@ -151,7 +248,7 @@ impl AnsibleRunner {
                 timestamp: Local::now(),
             })
             .await;
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
 
         for (task_name, default_status) in &tasks {
             let _ = tx
@@ -164,7 +261,7 @@ impl AnsibleRunner {
                     timestamp: Local::now(),
                 })
                 .await;
-            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            tokio::time::sleep(Duration::from_millis(300)).await;
 
             for host in &hosts {
                 let status = if *host == "db1" && *task_name == "Install packages" {
@@ -189,38 +286,55 @@ impl AnsibleRunner {
                         timestamp: Local::now(),
                     })
                     .await;
-                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                tokio::time::sleep(Duration::from_millis(200)).await;
             }
         }
-        let _ = tx.send(TaskEvent { host: "all".into(), task: "PLAY RECAP".into(), status: TaskStatus::Pending, duration_ms: 0, output: "\nPLAY RECAP ****\nweb1: ok=3 changed=1 failed=0\nweb2: ok=3 changed=1 failed=0\ndb1: ok=2 changed=0 failed=1".into(), timestamp: Local::now() }).await;
+        let _ = tx
+            .send(TaskEvent {
+                host: "all".into(),
+                task: "PLAY RECAP".into(),
+                status: TaskStatus::Pending,
+                duration_ms: 0,
+                output: "\nPLAY RECAP ****\nweb1: ok=3 changed=1 failed=0\nweb2: ok=3 changed=1 failed=0\ndb1: ok=2 changed=0 failed=1".into(),
+                timestamp: Local::now(),
+            })
+            .await;
         Ok(false)
     }
 
-    fn parse(line: &str) -> Option<TaskEvent> {
-        let (status, rest) = if let Some(r) = line.strip_prefix("ok: ") {
+    /// Преобразует строку вывода Ansible в событие. Контекстные строки
+    /// (TASK/PLAY/предупреждения) тоже попадают в журнал, но не влияют на итоги.
+    fn parse(line: &str) -> TaskEvent {
+        let trimmed = line.trim_start();
+        let (status, rest) = if let Some(r) = trimmed.strip_prefix("ok: ") {
             (TaskStatus::Ok, r)
-        } else if let Some(r) = line.strip_prefix("changed: ") {
+        } else if let Some(r) = trimmed.strip_prefix("changed: ") {
             (TaskStatus::Changed, r)
-        } else if let Some(r) = line.strip_prefix("fatal: ") {
+        } else if let Some(r) = trimmed.strip_prefix("fatal: ") {
             (TaskStatus::Failed, r)
+        } else if let Some(r) = trimmed.strip_prefix("skipping: ") {
+            (TaskStatus::Skipped, r)
         } else {
-            (TaskStatus::Skipped, line.strip_prefix("skipping: ")?)
+            (TaskStatus::Pending, "")
         };
-        let host = rest
-            .trim()
-            .trim_start_matches('[')
-            .split(']')
-            .next()
-            .unwrap_or("?")
-            .into();
-        Some(TaskEvent {
+        let host = if rest.is_empty() {
+            "all".to_string()
+        } else {
+            rest.trim()
+                .trim_start_matches('[')
+                .split(']')
+                .next()
+                .unwrap_or("all")
+                .to_string()
+        };
+        TaskEvent {
             host,
-            task: line.chars().take(120).collect(),
+            task: line.chars().take(160).collect(),
             status,
             duration_ms: 0,
             output: line.into(),
             timestamp: Local::now(),
-        })
+        }
     }
 
     /// Парсинг строки PLAY RECAP: "web1 : ok=3 changed=1 failed=0 skipped=0"
@@ -245,7 +359,9 @@ impl AnsibleRunner {
     pub fn redact(line: &str, secrets: &[String]) -> String {
         let mut out = line.to_string();
         for s in secrets {
-            if !s.is_empty() {
+            // Слишком короткие значения (например, "1") давали бы ложные
+            // срабатывания и превращали весь лог в "****".
+            if s.chars().count() >= 4 {
                 out = out.replace(s, "****");
             }
         }
@@ -279,5 +395,20 @@ mod tests {
             AnsibleRunner::parse_recap_line("web1 : ok=3 changed=1 failed=0 skipped=2").unwrap();
         assert_eq!(r, ("web1".to_string(), 3, 1, 0, 2));
         assert!(AnsibleRunner::parse_recap_line("PLAY RECAP ****").is_none());
+    }
+
+    #[test]
+    fn test_parse_keeps_context_lines() {
+        let ev = AnsibleRunner::parse("TASK [Install nginx] ****");
+        assert_eq!(ev.status, TaskStatus::Pending);
+        assert_eq!(ev.host, "all");
+        assert_eq!(ev.output, "TASK [Install nginx] ****");
+    }
+
+    #[test]
+    fn test_parse_status_line() {
+        let ev = AnsibleRunner::parse("changed: [web1] => {\"changed\": true}");
+        assert_eq!(ev.status, TaskStatus::Changed);
+        assert_eq!(ev.host, "web1");
     }
 }
