@@ -191,6 +191,18 @@ pub fn write_generated_playbook(name: &str, content: &str) -> Result<PathBuf, St
     write_generated_playbook_in(&generated_dir(), name, content)
 }
 
+/// Записывает сгенерированный INI-инвентарь в `generated/` под безопасным именем.
+pub fn write_generated_inventory(name: &str, content: &str) -> Result<PathBuf, String> {
+    let dir = generated_dir();
+    let safe = sanitize_generated_name(name);
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("не удалось создать {}: {e}", dir.display()))?;
+    let path = dir.join(format!("{safe}.ini"));
+    std::fs::write(&path, content)
+        .map_err(|e| format!("не удалось записать {}: {e}", path.display()))?;
+    Ok(path)
+}
+
 /// Ключевые слова задачи Ansible, которые не являются именем модуля.
 const TASK_KEYWORDS: &[&str] = &[
     "name",

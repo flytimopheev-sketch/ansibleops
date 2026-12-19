@@ -45,7 +45,7 @@ impl AnsibleApp {
     // === 🖥 DOMAIN ===
     pub fn show_domain(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
-            .frame(Frame::none().inner_margin(Margin::same(14.0)))
+            .frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0)))
             .show(ctx, |ui| {
                 ui.heading(RichText::new("🖥 Управление доменом").color(c_purple()));
                 ui.label(RichText::new("Операции описаны как адаптеры: GUI генерирует команды для FreeIPA/Samba/realm и запускает их через Ansible.").color(c_tm()));
@@ -127,7 +127,7 @@ impl AnsibleApp {
     // === 🧾 PROFILES ===
     pub fn show_profiles(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
-            .frame(Frame::none().inner_margin(Margin::same(14.0)))
+            .frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0)))
             .show(ctx, |ui| {
                 ui.heading(
                     RichText::new("🧾 Конфигурации рабочих станций").color(c_purple()),
@@ -226,7 +226,7 @@ impl AnsibleApp {
     // === 🔀 WORKFLOW ===
     pub fn show_workflow(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
-            .frame(Frame::none().inner_margin(Margin::same(14.0)))
+            .frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0)))
             .show(ctx, |ui| {
                 ui.heading(RichText::new("🔀 Workflow-конструктор").color(c_purple()));
                 ui.label(RichText::new("Последовательные шаги с повторами, остановкой при ошибке и подтверждением опасных шагов.").color(c_tm()));
@@ -408,7 +408,7 @@ impl AnsibleApp {
     // === ⚡ OPS CENTER ===
     pub fn show_opscenter(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
-            .frame(Frame::none().inner_margin(Margin::same(14.0)))
+            .frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0)))
             .show(ctx, |ui| {
                 ui.heading(RichText::new("⚡ Центр операций").color(c_purple()));
                 ui.label(RichText::new("Готовые действия без playbook. 3 уровня: безопасные — сразу; подтверждение; опасные — с причиной.").color(c_tm()));
@@ -538,7 +538,7 @@ impl AnsibleApp {
     // === 🛡 COMPLIANCE ===
     pub fn show_compliance(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
-            .frame(Frame::none().inner_margin(Margin::same(14.0)))
+            .frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0)))
             .show(ctx, |ui| {
                 ui.heading(RichText::new("🛡 Drift и Compliance").color(c_purple()));
                 ui.label(

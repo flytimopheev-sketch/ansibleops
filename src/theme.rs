@@ -195,6 +195,16 @@ pub fn apply_theme(ctx: &Context, idx: usize) {
     let p = palette_for(idx);
     *PALETTE.write().unwrap_or_else(|e| e.into_inner()) = p;
 
+    // Явно фиксируем тёмную/светлую тему вместо ThemePreference::System:
+    // иначе egui подменяет стиль виджетов системной темой ОС, и при тёмной
+    // палитре поля ввода/кнопки остаются светлыми (белый текст на белом фоне).
+    let theme = if p.light {
+        egui::Theme::Light
+    } else {
+        egui::Theme::Dark
+    };
+    ctx.set_theme(theme);
+
     let mut v = if p.light {
         egui::Visuals::light()
     } else {
@@ -248,9 +258,9 @@ pub fn apply_theme(ctx: &Context, idx: usize) {
     ] {
         widget.rounding = Rounding::same(9.0);
     }
-    ctx.set_visuals(v);
+    ctx.set_visuals_of(theme, v);
 
-    let mut style = (*ctx.style()).clone();
+    let mut style = (*ctx.style_of(theme)).clone();
     style
         .text_styles
         .insert(TextStyle::Body, FontId::proportional(15.0));
@@ -271,7 +281,8 @@ pub fn apply_theme(ctx: &Context, idx: usize) {
     style.spacing.interact_size = Vec2::new(24.0, 24.0);
     style.spacing.slider_width = 150.0;
     style.spacing.combo_width = 170.0;
-    ctx.set_style(style);
+    style.spacing.scroll = egui::style::ScrollStyle::solid();
+    ctx.set_style_of(theme, style);
 }
 
 #[cfg(test)]
@@ -329,6 +340,41 @@ mod tests {
                 ratio >= 4.5,
                 "theme {idx} primary label contrast too low: {ratio:.2}"
             );
+        }
+    }
+
+    #[test]
+    fn apply_theme_pins_theme_and_widget_palette() {
+        let ctx = egui::Context::default();
+        apply_theme(&ctx, 0);
+        assert_eq!(ctx.theme(), egui::Theme::Dark);
+        let p = palette_for(0);
+        let style = ctx.style();
+        assert_eq!(style.visuals.panel_fill, p.bg);
+        assert_eq!(style.visuals.extreme_bg_color, p.surface);
+        assert_eq!(style.visuals.widgets.inactive.fg_stroke.color, p.text);
+
+        apply_theme(&ctx, 2);
+        assert_eq!(ctx.theme(), egui::Theme::Light);
+        let p = palette_for(2);
+        let style = ctx.style();
+        assert_eq!(style.visuals.panel_fill, p.bg);
+        assert_eq!(style.visuals.extreme_bg_color, p.surface);
+        assert_eq!(style.visuals.widgets.inactive.fg_stroke.color, p.text);
+    }
+
+    #[test]
+    fn on_accent_text_is_contrasting_for_all_themes() {
+        for idx in 0..4 {
+            let p = palette_for(idx);
+            let on_accent = if p.light { Color32::WHITE } else { p.bg_deep };
+            for accent in [p.green, p.red] {
+                let ratio = contrast(on_accent, accent);
+                assert!(
+                    ratio >= 4.5,
+                    "theme {idx} on-accent contrast too low: {ratio:.2}"
+                );
+            }
         }
     }
 

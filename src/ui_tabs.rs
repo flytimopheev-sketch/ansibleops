@@ -1,10 +1,12 @@
 use crate::ansible::adhoc::AdHocRunner;
 use crate::ansible::graph::draw_graph;
-use crate::ansible::inventory::parse_inventory;
+use crate::ansible::inventory::{
+    export_hosts_to_string, load_hosts_file, load_remmina_folder, parse_inventory,
+};
 use crate::ansible::library::get_builtin_library;
 use crate::ansible::{diagnostics, gitops, ops, report, rpmrepo, vault, webapi, zabbix};
 use crate::ansible::{diff as diff_mod, roles as roles_mod};
-use crate::app::{write_generated_playbook, AnsibleApp};
+use crate::app::{write_generated_inventory, write_generated_playbook, AnsibleApp};
 use crate::models::*;
 use crate::theme::*;
 use crate::validation;
@@ -25,7 +27,172 @@ fn badge(ui: &mut egui::Ui, label: &str, count: usize, color: Color32) {
         });
 }
 
+/// Строка «поле пути + кнопка выбора файла», которая всегда помещается в
+/// доступную ширину панели (поле сжимается, кнопка не уезжает за край).
+fn path_input_row(ui: &mut egui::Ui, value: &mut String, hint: &str, hover: &str) -> bool {
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let height = ui.spacing().interact_size.y.max(24.0);
+            if ui
+                .add_sized([32.0, height], egui::Button::new("📂"))
+                .on_hover_text(hover)
+                .clicked()
+            {
+                clicked = true;
+            }
+            let edit_w = ui.available_width().max(80.0);
+            ui.add_sized(
+                [edit_w, height],
+                egui::TextEdit::singleline(value)
+                    .hint_text(hint)
+                    .horizontal_align(Align::LEFT),
+            );
+        });
+    });
+    clicked
+}
+
 impl AnsibleApp {
+    fn apply_imported_hosts(&mut self, imported: Vec<Host>, errors: Vec<String>, source: &str) {
+        if imported.is_empty() {
+            let msg = if errors.is_empty() {
+                format!("в источнике ({source}) не найдено хостов")
+            } else {
+                format!("не удалось импортировать хосты: {}", errors.join("; "))
+            };
+            self.ui.error_message = Some(msg.clone());
+            self.toast(format!("⚠ {msg}"));
+            return;
+        }
+        let mut hosts: Vec<Host> = Vec::new();
+        for mut host in imported {
+            let base = host.name.clone();
+            let mut suffix = 2usize;
+            while hosts.iter().any(|h| h.name == host.name) {
+                host.name = format!("{base}_{suffix}");
+                suffix += 1;
+            }
+            hosts.push(host);
+        }
+        let count = hosts.len();
+        self.hosts = hosts;
+        let mut note = String::new();
+        match export_hosts_to_string(&self.hosts, "ini") {
+            Ok(content) => match write_generated_inventory("imported_inventory", &content) {
+                Ok(path) => self.inventory_path = path.to_string_lossy().into_owned(),
+                Err(e) => note = format!("; инвентарь не сохранён: {e}"),
+            },
+            Err(e) => note = format!("; ошибка экспорта INI: {e}"),
+        }
+        if errors.is_empty() && note.is_empty() {
+            self.ui.error_message = None;
+        } else {
+            let mut parts = errors;
+            if !note.is_empty() {
+                parts.push(note.trim_start_matches("; ").to_string());
+            }
+            self.ui.error_message = Some(format!(
+                "Импорт завершён с замечаниями: {}",
+                parts.join("; ")
+            ));
+        }
+        self.toast(format!("📥 Импортировано хостов: {count} ({source}){note}"));
+    }
+
+    fn import_hosts_from_paths(&mut self, paths: &[PathBuf]) {
+        let mut imported = Vec::new();
+        let mut errors = Vec::new();
+        for path in paths {
+            match load_hosts_file(path) {
+                Ok(mut hosts) => {
+                    if hosts.is_empty() {
+                        errors.push(format!("{}: хосты не найдены", path.display()));
+                    } else {
+                        imported.append(&mut hosts);
+                    }
+                }
+                Err(e) => errors.push(e),
+            }
+        }
+        let source = if paths.len() == 1 {
+            paths[0]
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("файл")
+                .to_string()
+        } else {
+            format!("файлов: {}", paths.len())
+        };
+        self.apply_imported_hosts(imported, errors, &source);
+    }
+
+    fn import_remmina_folder_dialog(&mut self) {
+        let Some(dir) = rfd::FileDialog::new()
+            .set_title("Папка с подключениями Remmina (.remmina)")
+            .pick_folder()
+        else {
+            return;
+        };
+        match load_remmina_folder(&dir) {
+            Ok(imported) => self.apply_imported_hosts(imported, Vec::new(), "папка Remmina"),
+            Err(e) => {
+                self.ui.error_message = Some(e.clone());
+                self.toast(format!("⚠ {e}"));
+            }
+        }
+    }
+
+    fn export_hosts_dialog(&mut self) {
+        if self.hosts.is_empty() {
+            let msg = "нет хостов для экспорта".to_string();
+            self.ui.error_message = Some(msg.clone());
+            self.toast(format!("⚠ {msg}"));
+            return;
+        }
+        let Some(mut path) = rfd::FileDialog::new()
+            .set_file_name("ansible-inventory.ini")
+            .add_filter("Ansible INI", &["ini"])
+            .add_filter("Ansible YAML", &["yml", "yaml"])
+            .add_filter("Ansible JSON", &["json"])
+            .add_filter("CSV", &["csv"])
+            .add_filter("TSV", &["tsv"])
+            .add_filter("Список хостов (TXT)", &["txt"])
+            .save_file()
+        else {
+            return;
+        };
+        if path.extension().is_none() {
+            path.set_extension("ini");
+        }
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("ini")
+            .to_ascii_lowercase();
+        match export_hosts_to_string(&self.hosts, &ext) {
+            Ok(content) => match std::fs::write(&path, content) {
+                Ok(()) => {
+                    self.ui.error_message = None;
+                    self.toast(format!(
+                        "📤 Экспортировано хостов: {} → {}",
+                        self.hosts.len(),
+                        path.display()
+                    ));
+                }
+                Err(e) => {
+                    let msg = format!("не удалось сохранить {}: {e}", path.display());
+                    self.ui.error_message = Some(msg.clone());
+                    self.toast(format!("⚠ {msg}"));
+                }
+            },
+            Err(e) => {
+                self.ui.error_message = Some(e.clone());
+                self.toast(format!("⚠ {e}"));
+            }
+        }
+    }
+
     pub fn show_run(&mut self, ctx: &egui::Context) {
         let running = self.is_running();
         let state = self.session().state.clone();
@@ -35,10 +202,13 @@ impl AnsibleApp {
             .default_width(372.0)
             .min_width(320.0)
             .max_width(460.0)
-            .frame(Frame::none().inner_margin(Margin::same(14.0)))
+            .frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0)))
             .show(ctx, |ui| {
+                let footer_h = if running { 100.0 } else { 56.0 };
+                let scroll_h = (ui.available_height() - footer_h).max(160.0);
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
+                    .max_height(scroll_h)
                     .show(ui, |ui| {
                         ui.heading(RichText::new("⚙ Конфигурация запуска").color(c_purple()));
                         ui.label(
@@ -49,46 +219,40 @@ impl AnsibleApp {
                         ui.add_space(10.0);
 
                         ui.label(RichText::new("Инвентарь").color(c_tm()));
-                        ui.horizontal(|ui| {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.inventory_path)
-                                    .desired_width(f32::INFINITY)
-                                    .hint_text("inventory.ini"),
-                            );
-                            if ui.button("📂").on_hover_text("Выбрать инвентарь").clicked()
+                        if path_input_row(
+                            ui,
+                            &mut self.inventory_path,
+                            "inventory.ini",
+                            "Выбрать инвентарь",
+                        ) {
+                            if let Some(path) = rfd::FileDialog::new()
+                                .add_filter(
+                                    "Ansible Inventory",
+                                    &["ini", "yml", "yaml", "json", "toml"],
+                                )
+                                .pick_file()
                             {
-                                if let Some(path) = rfd::FileDialog::new()
-                                    .add_filter(
-                                        "Ansible Inventory",
-                                        &["ini", "yml", "yaml", "json", "toml"],
-                                    )
-                                    .pick_file()
-                                {
-                                    self.inventory_path = path.to_string_lossy().into_owned();
-                                    self.ui.error_message = None;
-                                }
+                                self.inventory_path = path.to_string_lossy().into_owned();
+                                self.ui.error_message = None;
                             }
-                        });
+                        }
 
                         ui.add_space(6.0);
                         ui.label(RichText::new("Playbook").color(c_tm()));
-                        ui.horizontal(|ui| {
-                            ui.add(
-                                egui::TextEdit::singleline(&mut self.playbook_path)
-                                    .desired_width(f32::INFINITY)
-                                    .hint_text("site.yml"),
-                            );
-                            if ui.button("📂").on_hover_text("Выбрать playbook").clicked()
+                        if path_input_row(
+                            ui,
+                            &mut self.playbook_path,
+                            "site.yml",
+                            "Выбрать playbook",
+                        ) {
+                            if let Some(path) = rfd::FileDialog::new()
+                                .add_filter("YAML Files", &["yml", "yaml"])
+                                .pick_file()
                             {
-                                if let Some(path) = rfd::FileDialog::new()
-                                    .add_filter("YAML Files", &["yml", "yaml"])
-                                    .pick_file()
-                                {
-                                    self.playbook_path = path.to_string_lossy().into_owned();
-                                    self.ui.error_message = None;
-                                }
+                                self.playbook_path = path.to_string_lossy().into_owned();
+                                self.ui.error_message = None;
                             }
-                        });
+                        }
 
                         ui.add_space(6.0);
                         ui.label(RichText::new("Extra vars (-e)").color(c_tm()));
@@ -114,27 +278,71 @@ impl AnsibleApp {
                         }
 
                         ui.add_space(8.0);
-                        ui.horizontal(|ui| {
-                            if ui.button("📥 Загрузить инвентарь").clicked() {
-                                match parse_inventory(std::path::Path::new(&self.inventory_path)) {
-                                    Ok(h) => {
-                                        self.hosts = h;
-                                        self.ui.error_message = None;
-                                        self.toast(format!(
-                                            "📥 Загружено хостов: {}",
-                                            self.hosts.len()
-                                        ));
-                                    }
-                                    Err(e) => {
-                                        self.hosts.clear();
-                                        self.ui.error_message =
-                                            Some(format!("Ошибка разбора инвентаря: {e}"));
+                        ui.scope(|ui| {
+                            ui.spacing_mut().button_padding.x = 8.0;
+                            ui.horizontal_wrapped(|ui| {
+                                if ui.button("📥 Загрузить инвентарь").clicked() {
+                                    match parse_inventory(std::path::Path::new(&self.inventory_path))
+                                    {
+                                        Ok(h) => {
+                                            self.hosts = h;
+                                            self.ui.error_message = None;
+                                            self.toast(format!(
+                                                "📥 Загружено хостов: {}",
+                                                self.hosts.len()
+                                            ));
+                                        }
+                                        Err(e) => {
+                                            self.hosts.clear();
+                                            self.ui.error_message =
+                                                Some(format!("Ошибка разбора инвентаря: {e}"));
+                                        }
                                     }
                                 }
-                            }
-                            if ui.button("📝 Разобрать playbook").clicked() {
-                                self.load_playbook_graph();
-                            }
+                                if ui.button("📝 Разобрать playbook").clicked() {
+                                    self.load_playbook_graph();
+                                }
+                            });
+                            ui.add_space(4.0);
+                            ui.horizontal_wrapped(|ui| {
+                                if ui
+                                    .button("📥 Импорт хостов")
+                                    .on_hover_text(
+                                        "INI/YAML/JSON, CSV/TSV, SSH config, простой список, Remmina (.remmina)",
+                                    )
+                                    .clicked()
+                                {
+                                    if let Some(paths) = rfd::FileDialog::new()
+                                        .set_title("Импорт хостов")
+                                        .add_filter(
+                                            "Все поддерживаемые",
+                                            &[
+                                                "ini", "yml", "yaml", "json", "csv", "tsv", "txt",
+                                                "conf", "cfg", "remmina",
+                                            ],
+                                        )
+                                        .add_filter(
+                                            "Ansible Inventory",
+                                            &["ini", "yml", "yaml", "json"],
+                                        )
+                                        .add_filter("Remmina", &["remmina"])
+                                        .add_filter("CSV / TSV", &["csv", "tsv"])
+                                        .add_filter("SSH config / список", &["conf", "cfg", "txt"])
+                                        .pick_files()
+                                    {
+                                        self.import_hosts_from_paths(&paths);
+                                    }
+                                }
+                                if ui
+                                    .button("📤 Экспорт хостов")
+                                    .on_hover_text(
+                                        "Сохранить хосты в INI, YAML, JSON, CSV, TSV или TXT",
+                                    )
+                                    .clicked()
+                                {
+                                    self.export_hosts_dialog();
+                                }
+                            });
                         });
 
                         ui.add_space(10.0);
@@ -147,73 +355,69 @@ impl AnsibleApp {
                                 .strong(),
                         );
                         ui.label(RichText::new("Приватный ключ").color(c_tm()).size(12.0));
-                        ui.horizontal(|ui| {
-                            let mut kp = self
-                                .ssh
-                                .private_key
-                                .as_ref()
-                                .map(|p| p.to_string_lossy().into_owned())
-                                .unwrap_or_default();
-                            ui.add(
-                                egui::TextEdit::singleline(&mut kp)
-                                    .desired_width(f32::INFINITY)
-                                    .hint_text("~/.ssh/id_ed25519"),
-                            );
-                            if ui.button("📂").on_hover_text("Выбрать SSH-ключ").clicked()
-                            {
-                                if let Some(path) = rfd::FileDialog::new().pick_file() {
-                                    kp = path.to_string_lossy().into_owned();
-                                }
+                        let mut kp = self
+                            .ssh
+                            .private_key
+                            .as_ref()
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        if path_input_row(
+                            ui,
+                            &mut kp,
+                            "~/.ssh/id_ed25519",
+                            "Выбрать SSH-ключ",
+                        ) {
+                            if let Some(path) = rfd::FileDialog::new().pick_file() {
+                                kp = path.to_string_lossy().into_owned();
                             }
-                            self.ssh.private_key = if kp.is_empty() {
-                                None
-                            } else {
-                                Some(PathBuf::from(kp))
-                            };
-                        });
+                        }
+                        self.ssh.private_key = if kp.is_empty() {
+                            None
+                        } else {
+                            Some(PathBuf::from(kp))
+                        };
                         ui.checkbox(&mut self.ssh.use_become, "Использовать sudo (become)");
                         if self.ssh.use_become {
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new("Пользователь:").color(c_tm()));
                                 ui.add(
                                     egui::TextEdit::singleline(&mut self.ssh.become_user)
-                                        .desired_width(120.0),
+                                        .desired_width(ui.available_width()),
                                 );
                             });
                         }
+                        ui.add_space(4.0);
                         ui.label(RichText::new("Файл пароля Vault").color(c_tm()).size(12.0));
-                        ui.horizontal(|ui| {
-                            let mut vp = self
-                                .ssh
-                                .vault_password_file
-                                .as_ref()
-                                .map(|p| p.to_string_lossy().into_owned())
-                                .unwrap_or_default();
-                            ui.add(
-                                egui::TextEdit::singleline(&mut vp)
-                                    .desired_width(f32::INFINITY)
-                                    .hint_text("~/.ansible/vault-pass"),
-                            );
-                            if ui
-                                .button("📂")
-                                .on_hover_text("Выбрать файл пароля Vault")
-                                .clicked()
-                            {
-                                if let Some(path) = rfd::FileDialog::new().pick_file() {
-                                    vp = path.to_string_lossy().into_owned();
-                                }
+                        let mut vp = self
+                            .ssh
+                            .vault_password_file
+                            .as_ref()
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        if path_input_row(
+                            ui,
+                            &mut vp,
+                            "~/.ansible/vault-pass",
+                            "Выбрать файл пароля Vault",
+                        ) {
+                            if let Some(path) = rfd::FileDialog::new().pick_file() {
+                                vp = path.to_string_lossy().into_owned();
                             }
-                            self.ssh.vault_password_file = if vp.is_empty() {
-                                None
-                            } else {
-                                Some(PathBuf::from(vp))
-                            };
+                        }
+                        self.ssh.vault_password_file = if vp.is_empty() {
+                            None
+                        } else {
+                            Some(PathBuf::from(vp))
+                        };
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Параллельных процессов:").color(c_tm()));
+                            ui.add(
+                                egui::DragValue::new(&mut self.ssh.forks)
+                                    .range(1..=100)
+                                    .speed(1.0),
+                            );
                         });
-                        ui.add(
-                            egui::DragValue::new(&mut self.ssh.forks)
-                                .range(1..=100)
-                                .prefix("Параллельных процессов: "),
-                        );
 
                         ui.add_space(10.0);
                         let mock_mode = std::env::var("ANSIBLEOPS_MOCK").as_deref() == Ok("1");
@@ -240,47 +444,6 @@ impl AnsibleApp {
                                 });
                             ui.add_space(6.0);
                         }
-                        let run_button = ui.add_enabled(
-                            !running,
-                            egui::Button::new(
-                                RichText::new(if running {
-                                    "⏳ Выполняется…"
-                                } else {
-                                    "▶  Запустить playbook  (F5)"
-                                })
-                                .color(Color32::WHITE)
-                                .strong(),
-                            )
-                            .fill(if running { c_surfh() } else { c_green() })
-                            .min_size(Vec2::new(ui.available_width(), 42.0))
-                            .rounding(Rounding::same(10.0)),
-                        );
-                        if run_button
-                            .on_hover_text("Запустить playbook с текущими параметрами")
-                            .clicked()
-                        {
-                            self.start_run();
-                        }
-                        if running {
-                            let stop_button = ui.add_enabled(
-                                true,
-                                egui::Button::new(
-                                    RichText::new("⏹  Остановить")
-                                        .color(Color32::WHITE)
-                                        .strong(),
-                                )
-                                .fill(c_red())
-                                .min_size(Vec2::new(ui.available_width(), 32.0))
-                                .rounding(Rounding::same(10.0)),
-                            );
-                            if stop_button
-                                .on_hover_text("Остановить выполнение (Esc)")
-                                .clicked()
-                            {
-                                self.stop_confirm = true;
-                            }
-                        }
-
                         ui.add_space(14.0);
                         ui.separator();
                         ui.add_space(6.0);
@@ -298,6 +461,13 @@ impl AnsibleApp {
                                     {
                                         self.hosts = h;
                                     }
+                                }
+                                if ui
+                                    .small_button("📁 Remmina")
+                                    .on_hover_text("Импортировать все .remmina из папки")
+                                    .clicked()
+                                {
+                                    self.import_remmina_folder_dialog();
                                 }
                             });
                         });
@@ -330,10 +500,52 @@ impl AnsibleApp {
                             ui.add_space(3.0);
                         }
                     });
+                ui.add_space(6.0);
+                let run_button = ui.add_enabled(
+                    !running,
+                    egui::Button::new(
+                        RichText::new(if running {
+                            "⏳ Выполняется…"
+                        } else {
+                            "▶  Запустить playbook  (F5)"
+                        })
+                        .color(on_accent())
+                        .strong(),
+                    )
+                    .fill(if running { c_surfh() } else { c_green() })
+                    .min_size(Vec2::new(ui.available_width(), 42.0))
+                    .rounding(Rounding::same(10.0)),
+                );
+                if run_button
+                    .on_hover_text("Запустить playbook с текущими параметрами")
+                    .clicked()
+                {
+                    self.start_run();
+                }
+                if running {
+                    ui.add_space(4.0);
+                    let stop_button = ui.add_enabled(
+                        true,
+                        egui::Button::new(
+                            RichText::new("⏹  Остановить")
+                                .color(on_accent())
+                                .strong(),
+                        )
+                        .fill(c_red())
+                        .min_size(Vec2::new(ui.available_width(), 32.0))
+                        .rounding(Rounding::same(10.0)),
+                    );
+                    if stop_button
+                        .on_hover_text("Остановить выполнение (Esc)")
+                        .clicked()
+                    {
+                        self.stop_confirm = true;
+                    }
+                }
             });
 
         egui::CentralPanel::default()
-            .frame(Frame::none().inner_margin(Margin::same(14.0)))
+            .frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.heading(RichText::new("📜 Журнал выполнения").color(c_purple()));
@@ -375,7 +587,7 @@ impl AnsibleApp {
                 });
                 ui.add_space(6.0);
 
-                let log_height = (ui.available_height() - 42.0).max(180.0);
+                let log_height = (ui.available_height() - 64.0).max(180.0);
                 Frame::none()
                     .fill(c_surf())
                     .rounding(Rounding::same(10.0))
@@ -471,7 +683,7 @@ impl AnsibleApp {
 
     pub fn show_editor(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
-            .frame(Frame::none().inner_margin(Margin::same(14.0)))
+            .frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.heading(RichText::new("📝 Редактор playbook").color(c_purple()));
@@ -539,7 +751,7 @@ impl AnsibleApp {
         egui::SidePanel::left("constructor_side")
             .default_width(420.0)
             .min_width(350.0)
-            .frame(Frame::none().inner_margin(Margin::same(14.0)))
+            .frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0)))
             .show(ctx, |ui| {
                 ui.heading(RichText::new("🏗️ Конструктор Playbook").color(c_purple()));
                 ui.add_space(12.0);
@@ -579,7 +791,7 @@ impl AnsibleApp {
                     });
             });
         egui::CentralPanel::default()
-            .frame(Frame::none().inner_margin(Margin::same(14.0)))
+            .frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.heading(RichText::new("📋 Задачи").color(c_purple()));
@@ -790,7 +1002,7 @@ impl AnsibleApp {
     }
 
     pub fn show_admin(&mut self, ctx: &egui::Context) {
-        egui::CentralPanel::default().frame(Frame::none().inner_margin(Margin::same(14.0))).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0))).show(ctx, |ui| {
             ui.heading(RichText::new("🛠️ Административные модули").color(c_purple()));
             ui.add_space(8.0);
             ui.collapsing("📖 Как использовать админ-модули?", |ui| {
@@ -861,7 +1073,7 @@ impl AnsibleApp {
     }
 
     pub fn show_adhoc(&mut self, ctx: &egui::Context) {
-        egui::CentralPanel::default().frame(Frame::none().inner_margin(Margin::same(14.0))).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0))).show(ctx, |ui| {
             ui.heading(RichText::new("💻 Ad-Hoc консоль").color(c_purple()));
             ui.add_space(8.0);
             ui.collapsing("📖 Что это и зачем?", |ui| {
@@ -872,32 +1084,62 @@ impl AnsibleApp {
                 ui.label("• ansible all -m dnf -a 'name=vim state=present'");
             });
             ui.add_space(12.0);
+            let mut run_adhoc = false;
             ui.horizontal(|ui| {
+                let height = ui.spacing().interact_size.y.max(24.0);
                 ui.label(RichText::new("Хосты:").color(c_tm()));
-                ui.text_edit_singleline(&mut self.admin_action.target_hosts);
+                let hosts_w = (ui.available_width() - 270.0).max(180.0);
+                ui.add_sized(
+                    [hosts_w, height],
+                    egui::TextEdit::singleline(&mut self.admin_action.target_hosts),
+                );
                 ui.label(RichText::new("Модуль:").color(c_tm()));
-                let modules = vec!["ping", "shell", "command", "apt", "yum", "dnf", "service", "user", "copy", "template", "file", "debug", "setup"];
-                egui::ComboBox::from_id_salt("adhoc_mod").selected_text(&self.adhoc_module).show_ui(ui, |ui| { for m in modules { ui.selectable_value(&mut self.adhoc_module, m.to_string(), m); } });
-                ui.label(RichText::new("Аргументы:").color(c_tm()));
-                ui.text_edit_singleline(&mut self.adhoc_args);
-                if ui.add(primary_button("▶ Выполнить")).clicked() {
-                    let hosts = self.admin_action.target_hosts.trim().to_string();
-                    if let Err(e) = ops::validate_hosts_input(&hosts) {
-                        self.toast(format!("⚠ {e}"));
-                    } else if self.adhoc_module.trim().is_empty() {
-                        self.toast("⚠ Укажите модуль".into());
-                    } else if self.adhoc_args.chars().any(|c| c.is_control()) {
-                        self.toast("⚠ Аргументы содержат управляющие символы".into());
-                    } else {
-                        self.spawn_raw(
-                            hosts,
-                            self.adhoc_module.clone(),
-                            self.adhoc_args.clone(),
-                        );
-                        self.toast("💻 Ad-Hoc запущена".into());
-                    }
-                }
+                let modules = vec![
+                    "ping", "shell", "command", "apt", "yum", "dnf", "service", "user", "copy",
+                    "template", "file", "debug", "setup",
+                ];
+                egui::ComboBox::from_id_salt("adhoc_mod")
+                    .selected_text(&self.adhoc_module)
+                    .width(170.0)
+                    .show_ui(ui, |ui| {
+                        for m in modules {
+                            ui.selectable_value(&mut self.adhoc_module, m.to_string(), m);
+                        }
+                    });
             });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Аргументы:").color(c_tm()));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let height = ui.spacing().interact_size.y.max(24.0);
+                    if ui.add(primary_button("▶ Выполнить")).clicked() {
+                        run_adhoc = true;
+                    }
+                    let args_w = ui.available_width().max(120.0);
+                    ui.add_sized(
+                        [args_w, height],
+                        egui::TextEdit::singleline(&mut self.adhoc_args)
+                            .horizontal_align(Align::LEFT),
+                    );
+                });
+            });
+            if run_adhoc {
+                let hosts = self.admin_action.target_hosts.trim().to_string();
+                if let Err(e) = ops::validate_hosts_input(&hosts) {
+                    self.toast(format!("⚠ {e}"));
+                } else if self.adhoc_module.trim().is_empty() {
+                    self.toast("⚠ Укажите модуль".into());
+                } else if self.adhoc_args.chars().any(|c| c.is_control()) {
+                    self.toast("⚠ Аргументы содержат управляющие символы".into());
+                } else {
+                    self.spawn_raw(
+                        hosts,
+                        self.adhoc_module.clone(),
+                        self.adhoc_args.clone(),
+                    );
+                    self.toast("💻 Ad-Hoc запущена".into());
+                }
+            }
             ui.add_space(12.0);
             ui.collapsing("📚 Справочник модулей", |ui| {
                 egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
@@ -915,17 +1157,30 @@ impl AnsibleApp {
             });
             ui.add_space(12.0);
             ui.label(RichText::new("📜 Вывод:").strong());
-            Frame::none().fill(c_surf()).stroke(Stroke::new(1.0_f32, c_surfh())).rounding(Rounding::same(10.0)).inner_margin(Margin::same(10.0)).show(ui, |ui| {
-                egui::ScrollArea::vertical().stick_to_bottom(true).show(ui, |ui| {
-                    for line in &self.ops.ops_log { ui.label(RichText::new(line).color(c_tx()).monospace()); }
+            let out_h = (ui.available_height() - 24.0).max(120.0);
+            Frame::none()
+                .fill(c_surf())
+                .stroke(Stroke::new(1.0_f32, c_surfh()))
+                .rounding(Rounding::same(10.0))
+                .inner_margin(Margin::same(10.0))
+                .show(ui, |ui| {
+                    ui.set_min_height(out_h);
+                    ui.set_max_height(out_h);
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .stick_to_bottom(true)
+                        .show(ui, |ui| {
+                            for line in &self.ops.ops_log {
+                                ui.label(RichText::new(line).color(c_tx()).monospace());
+                            }
+                        });
                 });
-            });
         });
     }
 
     pub fn show_library(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
-            .frame(Frame::none().inner_margin(Margin::same(14.0)))
+            .frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0)))
             .show(ctx, |ui| {
                 ui.heading(RichText::new("📚 Библиотека готовых решений").color(c_purple()));
                 ui.add_space(8.0);
@@ -990,7 +1245,7 @@ impl AnsibleApp {
 
     pub fn show_graph(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
-            .frame(Frame::none().inner_margin(Margin::same(14.0)))
+            .frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.heading(RichText::new("🕸 Граф зависимостей задач").color(c_purple()));
@@ -1055,7 +1310,7 @@ impl AnsibleApp {
         egui::SidePanel::left("tf_side")
             .default_width(350.0)
             .min_width(280.0)
-            .frame(Frame::none().inner_margin(Margin::same(14.0)))
+            .frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0)))
             .show(ctx, |ui| {
                 ui.heading(RichText::new("🌍 Terraform").color(c_purple()));
                 ui.add_space(8.0);
@@ -1124,7 +1379,7 @@ impl AnsibleApp {
                 });
             });
         egui::CentralPanel::default()
-            .frame(Frame::none().inner_margin(Margin::same(14.0)))
+            .frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0)))
             .show(ctx, |ui| {
                 ui.heading(RichText::new("📜 Вывод Terraform").color(c_purple()));
                 ui.add_space(8.0);
@@ -1153,7 +1408,7 @@ impl AnsibleApp {
     }
 
     pub fn show_tools(&mut self, ctx: &egui::Context) {
-        egui::CentralPanel::default().frame(Frame::none().inner_margin(Margin::same(14.0))).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0))).show(ctx, |ui| {
             ui.heading(RichText::new("🧰 Инструменты").color(c_purple()));
             egui::ScrollArea::vertical().show(ui, |ui| {
                 ui.collapsing("🩺 Диагностика (ping / ssh / порт)", |ui| {
@@ -1549,7 +1804,7 @@ impl AnsibleApp {
 
     pub fn show_history(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
-            .frame(Frame::none().inner_margin(Margin::same(14.0)))
+            .frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0)))
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.heading(RichText::new("🗂 История запусков").color(c_purple()));
@@ -1645,7 +1900,7 @@ impl AnsibleApp {
     }
 
     pub fn show_diff(&mut self, ctx: &egui::Context) {
-        egui::CentralPanel::default().frame(Frame::none().inner_margin(Margin::same(14.0))).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0))).show(ctx, |ui| {
             ui.heading(RichText::new("🔍 Diff и версии файлов").color(c_purple()));
             ui.label(RichText::new("Dry-run playbook и просмотр изменений. Авто-сохранение версий конфигов перед применением.").color(c_tm()));
             ui.add_space(8.0);
@@ -1847,7 +2102,7 @@ impl AnsibleApp {
     }
 
     pub fn show_roles(&mut self, ctx: &egui::Context) {
-        egui::CentralPanel::default().frame(Frame::none().inner_margin(Margin::same(14.0))).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(Frame::none().fill(c_bg()).inner_margin(Margin::same(14.0))).show(ctx, |ui| {
             ui.heading(RichText::new("📦 Каталог ролей").color(c_purple()));
             ui.label(RichText::new("Готовые роли с метаданными: версия, совместимость, риск, теги, откат. Генерируют playbook в 1 клик.").color(c_tm()));
             ui.add_space(8.0);
