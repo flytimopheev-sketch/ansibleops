@@ -11,6 +11,7 @@
 - Главные действия («▶ Выполнить», запуск Web API) — акцентная primary-кнопка с контрастной подписью во всех четырёх темах
 - Граф задач берёт цвета из палитры: корректные тени и обводки рёбер в светлых темах Lavender/Sand
 - Открытые состояния виджетов (комбобоксы) окрашены в цвета темы
+- Release-workflow публикует Windows EXE (`ansibleops-<version>-windows-x64.exe`) вместе с RPM и tarball
 
 ### Исправлено
 - Dependabot: конфигурация перенесена из `.github/workflows/dependabot.yml` в `.github/dependabot.yml` — больше не создаётся падающий «workflow» на каждый push

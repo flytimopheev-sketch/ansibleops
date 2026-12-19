@@ -177,7 +177,8 @@ cargo build --release
 - **Иконка**: `logo.svg`
 - **Примеры** в RPM: `/usr/share/ansibleops/examples`
 
-CI собирает RPM в контейнере РЕДОС 7 и публикует GitHub Release с `VERSION` и
+CI собирает RPM в контейнере РЕДОС 7 и Windows EXE, а затем публикует GitHub
+Release с RPM, tarball, `ansibleops-<version>-windows-x64.exe`, `VERSION` и
 `SHA256SUMS`.
 
 ## 🤝 Contributing

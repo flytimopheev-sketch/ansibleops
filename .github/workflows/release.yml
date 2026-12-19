@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to build (e.g. 1.2.0)"
+        description: "Version to build (e.g. 1.3.0)"
         required: true
 
 env:
@@ -48,11 +48,32 @@ jobs:
           name: ansibleops-rpm-el7
           path: |
             dist/*.rpm
+            dist/*.tar.gz
             dist/SHA256SUMS
+
+  windows-exe:
+    name: Build EXE (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release executable
+        run: cargo build --release --locked
+      - name: Prepare artifact
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/release/ansibleops.exe dist/ansibleops.exe -Force
+      - name: Upload EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ansibleops-windows-x64
+          path: dist/ansibleops.exe
 
   release:
     name: Publish GitHub Release
-    needs: rpm
+    needs: [rpm, windows-exe]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -61,6 +82,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: ansibleops-rpm-el7
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: ansibleops-windows-x64
           path: dist
 
       - name: Determine version
@@ -73,9 +98,16 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      - name: Create VERSION asset
+      - name: Prepare release assets
         run: |
-          echo "${{ steps.ver.outputs.version }}" > dist/VERSION
+          set -euo pipefail
+          VERSION="${{ steps.ver.outputs.version }}"
+          mv dist/ansibleops.exe "dist/ansibleops-${VERSION}-windows-x64.exe"
+          echo "$VERSION" > dist/VERSION
+          cd dist
+          rm -f SHA256SUMS
+          sha256sum ./*.rpm ./*.exe ./*.tar.gz > SHA256SUMS
+          cat SHA256SUMS
 
       - name: Create release
         uses: softprops/action-gh-release@v2
@@ -87,6 +119,12 @@ jobs:
 
             Desktop control center for Ansible and Terraform.
 
+            ### Windows (x64)
+
+            Скачайте `ansibleops-${{ steps.ver.outputs.version }}-windows-x64.exe` и запустите.
+
+            Для реального выполнения playbook на Windows используйте WSL.
+
             ### Установка (РЕДОС 7 / EL7)
 
             ```bash
@@ -94,12 +132,14 @@ jobs:
             ansibleops
             ```
 
-            Проверка контрольной суммы:
+            Проверка контрольных сумм:
             ```bash
             sha256sum -c SHA256SUMS
             ```
           files: |
             dist/*.rpm
+            dist/*.exe
+            dist/*.tar.gz
             dist/VERSION
             dist/SHA256SUMS
           generate_release_notes: true
