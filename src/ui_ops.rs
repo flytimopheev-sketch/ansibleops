@@ -85,7 +85,7 @@ impl AnsibleApp {
                     });
                 }
                 ui.add_space(8.0);
-                if ui.button("▶ Выполнить").clicked() {
+                if ui.add(primary_button("▶ Выполнить")).clicked() {
                     if let Err(e) = ops::validate_hosts_input(&self.ops.hosts) {
                         self.toast(format!("⚠ {e}"));
                     } else if let Some((_, cmd, _, _)) = cur {

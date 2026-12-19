@@ -125,7 +125,7 @@ fn draw_arrowhead(painter: &egui::Painter, from: Pos2, to: Pos2, size: f32, colo
     painter.add(egui::Shape::convex_polygon(
         vec![arrow_tip, left, right],
         color,
-        Stroke::new(2.0_f32, Color32::WHITE),
+        Stroke::new(2.0_f32, c_bg()),
     ));
 }
 
@@ -200,10 +200,7 @@ pub fn draw_graph(ui: &mut Ui, graph: &mut TaskGraph, pb: &mut Playbook) -> Resp
             None => continue,
         };
 
-        painter.line_segment(
-            [from, to],
-            Stroke::new(5.0_f32, Color32::from_rgb(20, 25, 35)),
-        );
+        painter.line_segment([from, to], Stroke::new(5.0_f32, c_bgd()));
         painter.line_segment([from, to], Stroke::new(3.0_f32, c_blue()));
 
         let dir = to - from;
@@ -231,7 +228,7 @@ pub fn draw_graph(ui: &mut Ui, graph: &mut TaskGraph, pb: &mut Playbook) -> Resp
         let stroke_color = if is_dragging { c_orange() } else { c_purple() };
 
         let shadow_rect = r.translate(Vec2::new(3.0, 3.0));
-        painter.rect_filled(shadow_rect, 12.0, Color32::from_rgb(10, 12, 18));
+        painter.rect_filled(shadow_rect, 12.0, c_bgd().gamma_multiply(0.55));
         painter.rect_filled(r, 12.0, fill_color);
         painter.rect_stroke(r, 12.0, Stroke::new(3.0_f32, stroke_color));
 
