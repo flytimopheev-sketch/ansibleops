@@ -1212,7 +1212,7 @@ impl AnsibleApp {
                 ui.label(
                     RichText::new("ОФОРМЛЕНИЕ")
                         .strong()
-                        .size(10.5)
+                        .size(12.0)
                         .color(c_tm()),
                 );
                 ui.add_space(6.0);
@@ -1254,7 +1254,7 @@ impl AnsibleApp {
                             ui.label(
                                 RichText::new("Палитра темы применяется сразу")
                                     .color(c_tm())
-                                    .size(11.5),
+                                    .size(12.0),
                             );
                         });
                     });
@@ -1262,7 +1262,7 @@ impl AnsibleApp {
                 ui.add_space(14.0);
                 ui.separator();
                 ui.add_space(10.0);
-                ui.label(RichText::new("ПОВЕДЕНИЕ").strong().size(10.5).color(c_tm()));
+                ui.label(RichText::new("ПОВЕДЕНИЕ").strong().size(12.0).color(c_tm()));
                 ui.checkbox(
                     &mut self.ui.auto_scroll,
                     "Автоматически прокручивать журнал выполнения",
@@ -1284,16 +1284,16 @@ impl AnsibleApp {
                 ui.label(
                     RichText::new("ПУТИ ПО УМОЛЧАНИЮ")
                         .strong()
-                        .size(10.5)
+                        .size(12.0)
                         .color(c_tm()),
                 );
-                ui.label(RichText::new("Инвентарь").color(c_tm()).size(11.0));
+                ui.label(RichText::new("Инвентарь").color(c_tm()).size(12.0));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.inventory_path)
                         .desired_width(f32::INFINITY)
                         .hint_text("inventory.ini"),
                 );
-                ui.label(RichText::new("Playbook").color(c_tm()).size(11.0));
+                ui.label(RichText::new("Playbook").color(c_tm()).size(12.0));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.playbook_path)
                         .desired_width(f32::INFINITY)
@@ -1320,7 +1320,7 @@ impl AnsibleApp {
                 ui.label(
                     RichText::new(format!("Конфигурация: {}", self.config_path.display()))
                         .color(c_tm())
-                        .size(10.5)
+                        .size(12.0)
                         .monospace(),
                 );
             });
@@ -1372,7 +1372,7 @@ impl AnsibleApp {
                     ui.label(
                         RichText::new("Десктопный центр управления Ansible и Terraform")
                             .color(c_tm())
-                            .size(11.5),
+                            .size(12.0),
                     );
                 });
                 ui.add_space(12.0);
@@ -1387,15 +1387,15 @@ impl AnsibleApp {
                         ui.label(
                             RichText::new("РАЗРАБОТЧИК")
                                 .strong()
-                                .size(10.0)
+                                .size(12.0)
                                 .color(c_tm()),
                         );
                         ui.label(RichText::new(AUTHOR_NAME).size(16.0).strong().color(c_tx()));
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("Связь:").color(c_tm()).size(11.5));
+                            ui.label(RichText::new("Связь:").color(c_tm()).size(12.0));
                             ui.hyperlink_to(
-                                RichText::new(AUTHOR_EMAIL).color(c_blue()).size(11.5),
+                                RichText::new(AUTHOR_EMAIL).color(c_blue()).size(12.0),
                                 format!("mailto:{AUTHOR_EMAIL}"),
                             );
                         });
@@ -1407,7 +1407,7 @@ impl AnsibleApp {
                     });
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Лицензия MIT").color(c_tm()).size(11.0));
+                    ui.label(RichText::new("Лицензия MIT").color(c_tm()).size(12.0));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui.button("Закрыть").clicked() {
                             close_clicked = true;
@@ -1974,15 +1974,15 @@ impl eframe::App for AnsibleApp {
                         ui.label(
                             RichText::new("Ansible control center")
                                 .color(c_tm())
-                                .size(10.5),
+                                .size(12.0),
                         );
                     });
                     ui.add_space(12.0);
-                    ui.label(RichText::new("v").color(c_tm()).size(11.0));
+                    ui.label(RichText::new("v").color(c_tm()).size(12.0));
                     ui.label(
                         RichText::new(APP_VERSION)
                             .color(c_tm())
-                            .size(11.0)
+                            .size(12.0)
                             .monospace(),
                     );
                     ui.add_space(14.0);
@@ -2063,7 +2063,7 @@ impl eframe::App for AnsibleApp {
             )
             .show(ctx, |ui| {
                 ui.add_space(2.0);
-                ui.label(RichText::new("НАВИГАЦИЯ").size(10.0).color(c_tm()).strong());
+                ui.label(RichText::new("НАВИГАЦИЯ").size(12.0).color(c_tm()).strong());
                 ui.add_space(4.0);
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
@@ -2073,7 +2073,7 @@ impl eframe::App for AnsibleApp {
                             ui.add_space(7.0);
                             ui.label(
                                 RichText::new(*group)
-                                    .size(9.5)
+                                    .size(12.0)
                                     .color(c_tm().gamma_multiply(0.9)),
                             );
                             ui.add_space(1.0);
@@ -2098,7 +2098,7 @@ impl eframe::App for AnsibleApp {
                                 self.hosts.len(),
                                 jobs
                             ))
-                            .size(10.5)
+                            .size(12.0)
                             .color(c_tm()),
                         );
                     });
@@ -2121,13 +2121,13 @@ impl eframe::App for AnsibleApp {
                     } else {
                         self.ui.ansible_version.clone()
                     };
-                    ui.label(RichText::new(version).color(c_tm()).size(11.5))
+                    ui.label(RichText::new(version).color(c_tm()).size(12.0))
                         .on_hover_text(&self.ui.ansible_version);
                     ui.separator();
                     ui.label(
                         RichText::new(format!("Хосты: {}", self.hosts.len()))
                             .color(c_tm())
-                            .size(11.5),
+                            .size(12.0),
                     );
                     ui.separator();
                     let running_jobs = self
@@ -2138,19 +2138,19 @@ impl eframe::App for AnsibleApp {
                     ui.label(
                         RichText::new(format!("Задачи: {}", running_jobs))
                             .color(c_tm())
-                            .size(11.5),
+                            .size(12.0),
                     );
                     ui.separator();
                     ui.label(
                         RichText::new("F5 — запуск · Esc — стоп · Ctrl+P — палитра")
                             .color(c_tm())
-                            .size(11.5),
+                            .size(12.0),
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
                             RichText::new(format!("{} v{}", APP_NAME, APP_VERSION))
                                 .color(c_tm())
-                                .size(11.5),
+                                .size(12.0),
                         );
                     });
                 });

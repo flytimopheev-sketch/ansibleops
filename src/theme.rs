@@ -140,6 +140,49 @@ pub fn c_cyan() -> Color32 {
 
 pub const THEME_NAMES: [&str; 4] = ["Graphite", "Violet", "Lavender", "Sand"];
 
+/// Единая типографическая шкала: минимум 12 px для читаемых подписей.
+pub const TEXT_TITLE: f32 = 22.0;
+pub const TEXT_HEADING: f32 = 17.0;
+pub const TEXT_BODY: f32 = 14.0;
+pub const TEXT_CAPTION: f32 = 12.0;
+
+/// Светлая ли тема активна (Lavender/Sand).
+pub fn is_light() -> bool {
+    PALETTE.read().unwrap_or_else(|e| e.into_inner()).light
+}
+
+/// Читаемый цвет подписи поверх акцентной заливки (primary-кнопки, бейджи).
+pub fn on_accent() -> Color32 {
+    if is_light() {
+        Color32::WHITE
+    } else {
+        c_bgd()
+    }
+}
+
+/// Главная кнопка действия: акцентная заливка без рамки и контрастная подпись.
+/// Второстепенные действия остаются обычными `ui.button(...)`.
+pub fn primary_button(label: impl Into<String>) -> egui::Button<'static> {
+    egui::Button::new(
+        egui::RichText::new(label.into())
+            .size(TEXT_BODY)
+            .strong()
+            .color(on_accent()),
+    )
+    .fill(c_blue())
+    .stroke(Stroke::NONE)
+    .rounding(Rounding::same(9.0))
+}
+
+/// Заголовок раздела/карточки: единый размер и цвет вместо разнобоя.
+pub fn section_heading(text: impl Into<String>) -> egui::RichText {
+    egui::RichText::new(text.into())
+        .size(TEXT_HEADING)
+        .strong()
+        .color(c_tx())
+}
+
+
 pub fn palette_for(idx: usize) -> Palette {
     match idx % 4 {
         0 => Palette::graphite(),
@@ -178,6 +221,10 @@ pub fn apply_theme(ctx: &Context, idx: usize) {
     v.widgets.inactive.fg_stroke.color = p.text;
     v.widgets.hovered.fg_stroke.color = p.text;
     v.widgets.active.fg_stroke.color = p.text;
+    v.widgets.open.bg_fill = p.surface_hi;
+    v.widgets.open.weak_bg_fill = p.surface_hi;
+    v.widgets.open.bg_stroke = Stroke::new(1.0_f32, p.blue.gamma_multiply(0.75));
+    v.widgets.open.fg_stroke.color = p.text;
     v.selection.bg_fill = p.blue.gamma_multiply(0.30);
     v.selection.stroke.color = p.blue;
     v.hyperlink_color = p.blue;
@@ -198,6 +245,7 @@ pub fn apply_theme(ctx: &Context, idx: usize) {
         &mut v.widgets.inactive,
         &mut v.widgets.hovered,
         &mut v.widgets.active,
+        &mut v.widgets.open,
     ] {
         widget.rounding = Rounding::same(9.0);
     }
@@ -206,19 +254,19 @@ pub fn apply_theme(ctx: &Context, idx: usize) {
     let mut style = (*ctx.style()).clone();
     style
         .text_styles
-        .insert(TextStyle::Body, FontId::proportional(14.5));
+        .insert(TextStyle::Body, FontId::proportional(15.0));
     style
         .text_styles
-        .insert(TextStyle::Button, FontId::proportional(14.0));
+        .insert(TextStyle::Button, FontId::proportional(TEXT_BODY));
     style
         .text_styles
-        .insert(TextStyle::Heading, FontId::proportional(21.0));
+        .insert(TextStyle::Heading, FontId::proportional(TEXT_TITLE));
     style
         .text_styles
-        .insert(TextStyle::Small, FontId::proportional(12.5));
+        .insert(TextStyle::Small, FontId::proportional(TEXT_CAPTION));
     style
         .text_styles
-        .insert(TextStyle::Monospace, FontId::monospace(13.5));
+        .insert(TextStyle::Monospace, FontId::monospace(14.0));
     style.spacing.item_spacing = Vec2::new(10.0, 10.0);
     style.spacing.button_padding = Vec2::new(14.0, 8.0);
     style.spacing.interact_size = Vec2::new(24.0, 24.0);
@@ -268,6 +316,19 @@ mod tests {
             assert!(
                 muted >= 4.5,
                 "theme {idx} muted contrast too low: {muted:.2}"
+            );
+        }
+    }
+
+    #[test]
+    fn primary_button_label_is_readable() {
+        for idx in 0..4 {
+            let p = palette_for(idx);
+            let on = if p.light { Color32::WHITE } else { p.bg_deep };
+            let ratio = contrast(on, p.blue);
+            assert!(
+                ratio >= 4.5,
+                "theme {idx} primary label contrast too low: {ratio:.2}"
             );
         }
     }

@@ -143,7 +143,7 @@ impl AnsibleApp {
                         ui.label(
                             RichText::new("SSH / VAULT")
                                 .color(c_tm())
-                                .size(10.0)
+                                .size(12.0)
                                 .strong(),
                         );
                         ui.label(RichText::new("Приватный ключ").color(c_tm()).size(12.0));
@@ -285,11 +285,11 @@ impl AnsibleApp {
                         ui.separator();
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
-                            ui.label(RichText::new("ХОСТЫ").color(c_tm()).size(10.0).strong());
+                            ui.label(RichText::new("ХОСТЫ").color(c_tm()).size(12.0).strong());
                             ui.label(
                                 RichText::new(format!("{}", self.hosts.len()))
                                     .color(c_cyan())
-                                    .size(10.0),
+                                    .size(12.0),
                             );
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if ui.small_button("Обновить").clicked() {
@@ -396,7 +396,7 @@ impl AnsibleApp {
                                         ui.label(
                                             RichText::new("Нажмите «▶ Запустить playbook» или F5.")
                                                 .color(c_tm())
-                                                .size(11.5),
+                                                .size(12.0),
                                         );
                                     });
                                 }
@@ -424,7 +424,7 @@ impl AnsibleApp {
                                         ui.label(
                                             RichText::new(ts)
                                                 .monospace()
-                                                .size(10.0)
+                                                .size(12.0)
                                                 .color(c_tm().gamma_multiply(0.8)),
                                         );
                                         ui.label(RichText::new(icon).color(color).strong());
@@ -439,7 +439,7 @@ impl AnsibleApp {
                                         ui.label(
                                             RichText::new(&ev.output)
                                                 .monospace()
-                                                .size(11.5)
+                                                .size(12.0)
                                                 .color(color),
                                         );
                                     });
@@ -880,7 +880,7 @@ impl AnsibleApp {
                 egui::ComboBox::from_id_salt("adhoc_mod").selected_text(&self.adhoc_module).show_ui(ui, |ui| { for m in modules { ui.selectable_value(&mut self.adhoc_module, m.to_string(), m); } });
                 ui.label(RichText::new("Аргументы:").color(c_tm()));
                 ui.text_edit_singleline(&mut self.adhoc_args);
-                if ui.button("▶ Выполнить").clicked() {
+                if ui.add(primary_button("▶ Выполнить")).clicked() {
                     let hosts = self.admin_action.target_hosts.trim().to_string();
                     if let Err(e) = ops::validate_hosts_input(&hosts) {
                         self.toast(format!("⚠ {e}"));
@@ -1078,7 +1078,7 @@ impl AnsibleApp {
                     ui.label(
                         RichText::new("Для apply и destroy включите Auto-approve.")
                             .color(c_tm())
-                            .size(11.5),
+                            .size(12.0),
                     );
                 }
                 ui.add_space(12.0);
@@ -1416,7 +1416,7 @@ impl AnsibleApp {
                         }
                     }
                     if zabbix_busy {
-                        ui.label(RichText::new("Отправка…").color(c_tm()).size(11.5));
+                        ui.label(RichText::new("Отправка…").color(c_tm()).size(12.0));
                     }
                     ui.label(RichText::new(&self.zabbix.output).monospace().small());
                 });
@@ -1436,7 +1436,7 @@ impl AnsibleApp {
                         if ui.button("🔄").clicked() { self.web.token = webapi::generate_token(); }
                     });
                     if !self.web.enabled {
-                        if ui.button("🌐 Запустить Web API").clicked() {
+                        if ui.add(primary_button("🌐 Запустить Web API")).clicked() {
                             let port = match validation::validate_port(&self.web.api_port) {
                                 Ok(p) => p,
                                 Err(e) => {
