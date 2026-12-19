@@ -26,6 +26,6 @@ dirs = "5"
 uuid = { version = "1", features = ["v4"] }
 petgraph = "0.6"
 rfd = "0.14"
-base64 = "0.22"
+base64 = "0.23"
 rand = "0.8"
 
