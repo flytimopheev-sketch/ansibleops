@@ -14,7 +14,7 @@ categories = ["command-line-utilities", "development-tools"]
 default-run = "ansibleops"
 
 [dependencies]
-eframe = "0.29"
+eframe = "0.36"
 egui = "0.29"
 tokio = { version = "1", features = ["rt-multi-thread", "process", "io-util", "sync", "time", "macros"] }
 serde = { version = "1.0", features = ["derive"] }
