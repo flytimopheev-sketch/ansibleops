@@ -200,10 +200,7 @@ pub fn draw_graph(ui: &mut Ui, graph: &mut TaskGraph, pb: &mut Playbook) -> Resp
             None => continue,
         };
 
-        painter.line_segment(
-            [from, to],
-            Stroke::new(5.0_f32, c_bgd()),
-        );
+        painter.line_segment([from, to], Stroke::new(5.0_f32, c_bgd()));
         painter.line_segment([from, to], Stroke::new(3.0_f32, c_blue()));
 
         let dir = to - from;

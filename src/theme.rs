@@ -182,7 +182,6 @@ pub fn section_heading(text: impl Into<String>) -> egui::RichText {
         .color(c_tx())
 }
 
-
 pub fn palette_for(idx: usize) -> Palette {
     match idx % 4 {
         0 => Palette::graphite(),
