@@ -1,13 +1,46 @@
+# Rust
 /target
 /dist
 /.toolchain
+.cargo-home/
+**/*.rs.bk
+*.pdb
+
+# Упаковка
 *.rpm
 *.tar.gz
+*.tar.xz
+*.AppImage
 SHA256SUMS
-.cargo-home/
+VERSION
+
+# IDE
 .vscode/
 .idea/
+*.swp
+*.swo
+*~
+
+# OS / tmp
+.DS_Store
+Thumbs.db
 *.log
 *.tmp
 *.orig
-.DS_Store
+*.rej
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Coverage / reports
+/coverage
+/lcov.info
+*.profraw
+*.profdata
+
+# Generated playbooks/inventories (локальные)
+generated/

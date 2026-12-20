@@ -97,6 +97,46 @@ impl Palette {
             light: true,
         }
     }
+
+    /// Современная тёмная тема в духе Slate/Nord: глубокий сине-серый фон,
+    /// яркие акценты, отличная читаемость в тёмном помещении.
+    pub const fn midnight() -> Self {
+        Self {
+            bg: Color32::from_rgb(15, 23, 42),
+            bg_deep: Color32::from_rgb(2, 6, 23),
+            surface: Color32::from_rgb(30, 41, 59),
+            surface_hi: Color32::from_rgb(51, 65, 85),
+            text: Color32::from_rgb(241, 245, 249),
+            text_muted: Color32::from_rgb(148, 163, 184),
+            blue: Color32::from_rgb(56, 189, 248),
+            purple: Color32::from_rgb(167, 139, 250),
+            green: Color32::from_rgb(74, 222, 128),
+            red: Color32::from_rgb(248, 113, 113),
+            orange: Color32::from_rgb(251, 191, 36),
+            cyan: Color32::from_rgb(34, 211, 238),
+            light: false,
+        }
+    }
+
+    /// Тёмная тема в духе Tokyo Night: мягкий индиго-фон, пастельные акценты,
+    /// совпадает с фирменным логотипом AnsibleOps.
+    pub const fn tokyo_night() -> Self {
+        Self {
+            bg: Color32::from_rgb(26, 27, 38),
+            bg_deep: Color32::from_rgb(22, 22, 30),
+            surface: Color32::from_rgb(36, 40, 59),
+            surface_hi: Color32::from_rgb(65, 72, 104),
+            text: Color32::from_rgb(192, 202, 245),
+            text_muted: Color32::from_rgb(154, 165, 206),
+            blue: Color32::from_rgb(122, 162, 247),
+            purple: Color32::from_rgb(187, 154, 247),
+            green: Color32::from_rgb(158, 206, 106),
+            red: Color32::from_rgb(247, 118, 142),
+            orange: Color32::from_rgb(255, 158, 100),
+            cyan: Color32::from_rgb(125, 207, 255),
+            light: false,
+        }
+    }
 }
 
 pub static PALETTE: RwLock<Palette> = RwLock::new(Palette::graphite());
@@ -138,7 +178,30 @@ pub fn c_cyan() -> Color32 {
     PALETTE.read().unwrap_or_else(|e| e.into_inner()).cyan
 }
 
-pub const THEME_NAMES: [&str; 4] = ["Graphite", "Violet", "Lavender", "Sand"];
+pub const THEME_NAMES: [&str; 6] = [
+    "Graphite",
+    "Violet",
+    "Lavender",
+    "Sand",
+    "Midnight",
+    "Tokyo Night",
+];
+
+/// Количество доступных тем оформления.
+pub const THEME_COUNT: usize = THEME_NAMES.len();
+
+/// Имя темы по индексу (с защитой от выхода за границы).
+pub fn theme_name(idx: usize) -> &'static str {
+    THEME_NAMES[idx % THEME_COUNT]
+}
+
+/// Индекс темы по имени (регистронезависимо), `None` если не найдена.
+pub fn theme_index_by_name(name: &str) -> Option<usize> {
+    let needle = name.trim().to_ascii_lowercase();
+    THEME_NAMES
+        .iter()
+        .position(|n| n.to_ascii_lowercase() == needle)
+}
 
 /// Единая типографическая шкала: минимум 12 px для читаемых подписей.
 pub const TEXT_TITLE: f32 = 22.0;
@@ -149,6 +212,11 @@ pub const TEXT_CAPTION: f32 = 12.0;
 /// Светлая ли тема активна (Lavender/Sand).
 pub fn is_light() -> bool {
     PALETTE.read().unwrap_or_else(|e| e.into_inner()).light
+}
+
+/// Тёмная ли тема активна.
+pub fn is_dark() -> bool {
+    !is_light()
 }
 
 /// Читаемый цвет подписи поверх акцентной заливки (primary-кнопки, бейджи).
@@ -183,11 +251,13 @@ pub fn section_heading(text: impl Into<String>) -> egui::RichText {
 }
 
 pub fn palette_for(idx: usize) -> Palette {
-    match idx % 4 {
+    match idx % THEME_COUNT {
         0 => Palette::graphite(),
         1 => Palette::violet(),
         2 => Palette::lavender(),
-        _ => Palette::sand(),
+        3 => Palette::sand(),
+        4 => Palette::midnight(),
+        _ => Palette::tokyo_night(),
     }
 }
 
@@ -318,7 +388,7 @@ mod tests {
 
     #[test]
     fn primary_text_has_good_contrast() {
-        for idx in 0..4 {
+        for idx in 0..THEME_COUNT {
             let p = palette_for(idx);
             let ratio = contrast(p.text, p.bg);
             assert!(ratio >= 7.0, "theme {idx} contrast too low: {ratio:.2}");
@@ -332,7 +402,7 @@ mod tests {
 
     #[test]
     fn primary_button_label_is_readable() {
-        for idx in 0..4 {
+        for idx in 0..THEME_COUNT {
             let p = palette_for(idx);
             let on = if p.light { Color32::WHITE } else { p.bg_deep };
             let ratio = contrast(on, p.blue);
@@ -365,7 +435,7 @@ mod tests {
 
     #[test]
     fn on_accent_text_is_contrasting_for_all_themes() {
-        for idx in 0..4 {
+        for idx in 0..THEME_COUNT {
             let p = palette_for(idx);
             let on_accent = if p.light { Color32::WHITE } else { p.bg_deep };
             for accent in [p.green, p.red] {
@@ -379,8 +449,26 @@ mod tests {
     }
 
     #[test]
+    fn theme_lookup_helpers_work() {
+        assert_eq!(theme_name(0), "Graphite");
+        assert_eq!(theme_name(THEME_COUNT), "Graphite");
+        assert_eq!(theme_index_by_name("midnight"), Some(4));
+        assert_eq!(theme_index_by_name("  Tokyo Night "), Some(5));
+        assert_eq!(theme_index_by_name("no-such-theme"), None);
+        assert_eq!(THEME_COUNT, 6);
+    }
+
+    #[test]
+    fn new_dark_themes_are_dark() {
+        assert!(!palette_for(4).light);
+        assert!(!palette_for(5).light);
+        assert!(palette_for(2).light);
+        assert!(palette_for(3).light);
+    }
+
+    #[test]
     fn accents_are_visible_on_surfaces() {
-        for idx in 0..4 {
+        for idx in 0..THEME_COUNT {
             let p = palette_for(idx);
             for accent in [p.blue, p.green, p.orange, p.red] {
                 assert!(

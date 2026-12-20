@@ -4,12 +4,20 @@ Version=1.0
 Name=AnsibleOps
 Name[ru]=AnsibleOps
 GenericName=Ansible Control Center
-Comment=Desktop control center for Ansible and Terraform
-Comment[ru]=Центр управления Ansible и Terraform
+GenericName[ru]=Центр управления Ansible
+Comment=Modern desktop control center for Ansible and Terraform
+Comment[ru]=Современный центр управления Ansible и Terraform
 Exec=ansibleops
 Icon=ansibleops
 Terminal=false
-Categories=Development;System;Utility;
-Keywords=ansible;devops;automation;terraform;inventory;
+Categories=Development;System;Utility;Network;
+Keywords=ansible;devops;automation;terraform;inventory;playbook;gitops;compliance;
 StartupNotify=true
 StartupWMClass=ansibleops
+Actions=mock;
+
+[Desktop Action mock]
+Name=Demo Mode (mock)
+Name[ru]=Демо-режим
+Exec=ansibleops --mock
+Icon=ansibleops

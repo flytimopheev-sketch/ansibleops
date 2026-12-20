@@ -1,0 +1,5 @@
+# Clippy: пороги, которые имеют смысл для GUI-кода на egui.
+too-many-lines-threshold = 300
+too-many-arguments-threshold = 10
+cognitive-complexity-threshold = 30
+type-complexity-threshold = 300

@@ -1,0 +1,74 @@
+---
+# AnsibleOps — K8s baseline: containerd, kubelet, sysctl и swap
+# Современный пример: идемпотентно, с тегами и проверками.
+- name: Kubernetes baseline для worker-нод
+  hosts: k8s_workers
+  become: true
+  gather_facts: true
+
+  vars:
+    k8s_sysctl:
+      net.ipv4.ip_forward: 1
+      net.ipv6.conf.all.forwarding: 1
+      net.ipv4.conf.all.rp_filter: 0
+      net.ipv6.conf.all.rp_filter: 0
+      vm.swappiness: 0
+      vm.overcommit_memory: 1
+      kernel.panic: 10
+
+  tasks:
+    - name: Отключить swap
+      ansible.builtin.command: swapoff -a
+      changed_when: false
+      tags: [k8s, swap]
+
+    - name: Убрать swap из fstab
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        regexp: '^([^#].*?\sswap\s+sw\s+.*)$'
+        state: absent
+      tags: [k8s, swap]
+
+    - name: Установить containerd и kubelet
+      ansible.builtin.dnf:
+        name:
+          - containerd
+          - kubelet
+          - kubeadm
+          - kubectl
+        state: present
+      tags: [k8s, packages]
+
+    - name: Настроить sysctl для Kubernetes
+      ansible.posix.sysctl:
+        name: "{{ item.key }}"
+        value: "{{ item.value }}"
+        sysctl_set: true
+        sysctl_file: /etc/sysctl.d/99-k8s.conf
+      loop: "{{ k8s_sysctl | dict2items }}"
+      tags: [k8s, sysctl]
+
+    - name: Включить и запустить containerd
+      ansible.builtin.service:
+        name: containerd
+        state: started
+        enabled: true
+      tags: [k8s, services]
+
+    - name: Проверить kubelet
+      ansible.builtin.service:
+        name: kubelet
+        state: started
+        enabled: true
+      tags: [k8s, services]
+
+    - name: "Проверка: containerd отвечает"
+      ansible.builtin.command: crictl info
+      changed_when: false
+      register: crictl_out
+      tags: [k8s, check]
+
+    - name: Показать версию containerd
+      ansible.builtin.debug:
+        msg: "{{ crictl_out.stdout_lines[0] | default('containerd ok') }}"
+      tags: [k8s, check]

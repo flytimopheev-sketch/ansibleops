@@ -6,15 +6,38 @@
 
 ## [Не выпущено]
 
+## [1.4.0] — 2026-12-20
+
+### Добавлено
+- **2 новые темы оформления**: Midnight (Slate/Nord) и Tokyo Night (совпадает с логотипом) — всего 6 тем
+- **Современный CLI**: `ansibleops --theme "Tokyo Night"`, `--mock`, `--config`, `--inventory`, `--playbook`, `--help`, `--version` (без новых зависимостей, только std)
+- Хелперы тем: `theme_name()`, `theme_index_by_name()`, `is_dark()`, `THEME_COUNT`
+- `justfile` — задачи `just run / ci / build / rpm / tarball`
+- Pre-commit хуки (`.pre-commit-config.yaml`): fmt, clippy, test, whitespace, YAML/TOML
+- `rustfmt.toml`, `clippy.toml`, `.cargo/config.toml` с алиасами cargo
+- `deny.toml` для cargo-deny (лицензии, источники, дубликаты)
+- Документация: `docs/ARCHITECTURE.md` (mermaid-диаграмма, модули, безопасность), `docs/DEVELOPMENT.md`, `examples/README.md`
+- Пример `examples/playbooks/09-k8s-baseline.yml` (containerd, kubelet, sysctl, swap)
+- AppStream-метаданные `packaging/ansibleops.metainfo.xml`
+- Desktop-действие «Демо-режим»
+- CI: MSRV 1.88, cargo-audit, cargo-deny, concurrency, timeouts, smoke `--help/--version`
+- Dependabot: группы egui/tokio, github-actions, commit-prefix
+- Release Drafter (`.github/release-drafter.yml`), FUNDING
+- Cargo: `[lints]` (`unsafe_code = "forbid"`), `[profile.release]` (thin LTO, strip), docs.rs-метаданные
+
 ### Изменено
 - Дизайн-полировка: единая типографическая шкала (минимум 12 px), крупнее основной текст (15 px) и моноширинный журнал (14 px)
-- Главные действия («▶ Выполнить», запуск Web API) — акцентная primary-кнопка с контрастной подписью во всех четырёх темах
+- Главные действия («▶ Выполнить», запуск Web API) — акцентная primary-кнопка с контрастной подписью во всех темах
 - Граф задач берёт цвета из палитры: корректные тени и обводки рёбер в светлых темах Lavender/Sand
 - Открытые состояния виджетов (комбобоксы) окрашены в цвета темы
 - Release-workflow публикует Windows EXE (`ansibleops-<version>-windows-x64.exe`) вместе с RPM и tarball
+- Логотип: градиент bg + glow, кольцо статуса, aria-label
+- README: hero, TOC, «Почему AnsibleOps?», CLI-таблица, Roadmap, just-команды
+- RPM spec: версия 1.4.0, `--locked`, проверка `--help/--version` в `%check`, CHANGELOG в пакете
 
 ### Исправлено
 - Dependabot: конфигурация перенесена из `.github/workflows/dependabot.yml` в `.github/dependabot.yml` — больше не создаётся падающий «workflow» на каждый push
+- Тесты тем теперь итерируются по `THEME_COUNT` вместо хардкода `0..4` — новые темы покрыты контрастными тестами WCAG
 
 ## [1.3.0] — 2026-11-15
 

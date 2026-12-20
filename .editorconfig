@@ -7,22 +7,29 @@ insert_final_newline = true
 indent_style = space
 indent_size = 4
 trim_trailing_whitespace = true
+max_line_length = 100
 
 [*.rs]
 indent_style = space
 indent_size = 4
+max_line_length = 100
 
-[*.yml]
-indent_style = space
-indent_size = 2
-
-[*.yaml]
-indent_style = space
-indent_size = 2
-
-[*.json]
+[*.{yml,yaml,json,toml}]
 indent_style = space
 indent_size = 2
 
 [*.md]
 trim_trailing_whitespace = false
+max_line_length = off
+
+[*.{sh,spec,desktop,just}]
+indent_style = space
+indent_size = 2
+
+[Makefile]
+indent_style = tab
+indent_size = 4
+
+[*.svg]
+indent_style = space
+indent_size = 2
