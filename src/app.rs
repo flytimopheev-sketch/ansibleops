@@ -599,9 +599,24 @@ impl Default for AnsibleApp {
 }
 
 impl AnsibleApp {
-    pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        Self::with_initial_theme(cc, None)
+    }
+
+    pub fn with_initial_theme(cc: &eframe::CreationContext<'_>, theme: Option<usize>) -> Self {
         let mut a = Self::default();
         a.load_config();
+        if let Some(theme) = theme {
+            a.ui.theme_idx = theme % THEME_COUNT;
+        }
+        apply_theme(&cc.egui_ctx, a.ui.theme_idx);
+        a.ui.theme_dirty = false;
+        if let Ok(path) = std::env::var("ANSIBLEOPS_INVENTORY") {
+            a.inventory_path = validation::normalize_path(&path);
+        }
+        if let Ok(path) = std::env::var("ANSIBLEOPS_PLAYBOOK") {
+            a.playbook_path = validation::normalize_path(&path);
+        }
         a.refresh_history();
         if let Ok(hosts) = crate::ansible::inventory::parse_inventory(Path::new(&a.inventory_path))
         {
@@ -718,7 +733,7 @@ impl AnsibleApp {
     }
 
     fn cycle_theme(&mut self, ctx: &egui::Context) {
-        self.ui.theme_idx = (self.ui.theme_idx + 1) % 4;
+        self.ui.theme_idx = (self.ui.theme_idx + 1) % THEME_COUNT;
         apply_theme(ctx, self.ui.theme_idx);
         self.toast(format!("🎨 Тема: {}", THEME_NAMES[self.ui.theme_idx]));
     }
@@ -740,7 +755,7 @@ impl AnsibleApp {
                 self.extra_vars = config.extra_vars;
                 self.ssh = config.ssh;
                 self.tab = config.last_tab;
-                self.ui.theme_idx = config.theme;
+                self.ui.theme_idx = config.theme % THEME_COUNT;
                 self.ui.auto_scroll = config.auto_scroll;
                 self.ui.toast_secs = config.toast_secs.clamp(2.0, 10.0);
                 self.ui.check_updates_on_start = config.check_updates_on_start;
@@ -1188,7 +1203,7 @@ impl AnsibleApp {
                 }
             }
             "act:theme" => {
-                self.ui.theme_idx = (self.ui.theme_idx + 1) % 4;
+                self.ui.theme_idx = (self.ui.theme_idx + 1) % THEME_COUNT;
                 self.ui.theme_dirty = true;
             }
             "act:settings" => self.ui.show_settings = true,

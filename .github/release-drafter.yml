@@ -1,0 +1,56 @@
+# Release Drafter: автоматические черновики релизов из PR
+name-template: 'AnsibleOps v$RESOLVED_VERSION'
+tag-template: 'v$RESOLVED_VERSION'
+change-template: |
+  ## Что изменилось
+
+  $CHANGES
+
+  ## Полный список изменений
+
+  $COMPLETE_CHANGES
+categories:
+  - title: '✨ Новые возможности'
+    labels: ['enhancement', 'feature']
+  - title: '🐛 Исправления'
+    labels: ['bug', 'fix']
+  - title: '📦 Зависимости'
+    labels: ['dependencies']
+  - title: '🔧 Прочее'
+    labels: ['chore', 'docs', 'ci']
+version-resolver:
+  major:
+    labels: ['major']
+  minor:
+    labels: ['minor']
+  patch:
+    labels: ['patch']
+  default: patch
+template: |
+  ## AnsibleOps $RESOLVED_VERSION
+
+  Desktop control center for Ansible & Terraform.
+
+  ### Установка
+
+  **РЕДОС 7 / EL7 (RPM):**
+  ```bash
+  sudo dnf install ./ansibleops-*.rpm
+  ansibleops
+  ```
+
+  **Windows (x64):** скачайте `ansibleops-*-windows-x64.exe` и запустите.
+  Для реального выполнения playbook на Windows используйте WSL.
+
+  **Любой Linux (tarball):**
+  ```bash
+  tar xzf ansibleops-*-x86_64-linux.tar.gz
+  ./ansibleops
+  ```
+
+  Проверка контрольных сумм:
+  ```bash
+  sha256sum -c SHA256SUMS
+  ```
+
+  $CHANGES

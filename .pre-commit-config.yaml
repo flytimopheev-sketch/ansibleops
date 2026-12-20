@@ -1,0 +1,28 @@
+# Pre-commit hooks для AnsibleOps
+# Установка: pip install pre-commit && pre-commit install
+# Проверка: pre-commit run --all-files
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+      - id: check-added-large-files
+        args: ["--maxkb=1000"]
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: mixed-line-ending
+        args: ["--fix=lf"]
+
+  - repo: https://github.com/doublestar/pre-commit-rust
+    rev: v1.0.0
+    hooks:
+      - id: fmt
+        args: ["--all"]
+      - id: clippy
+        args: ["--all-targets", "--", "-D", "warnings"]
+      - id: test
+        args: ["--all"]

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.flytimopheev-sketch.ansibleops</id>
+  <name>AnsibleOps</name>
+  <summary>Modern desktop control center for Ansible &amp; Terraform</summary>
+  <summary xml:lang="ru">Современный центр управления Ansible и Terraform</summary>
+  <description>
+    <p>AnsibleOps — десктопное приложение на Rust + egui: запуск playbook с живым журналом,
+    ad-hoc команды, визуальный конструктор, граф задач, инвентарь, роли, GitOps,
+    compliance, планировщик, отчёты, Vault, Zabbix и read-only Web API.</p>
+    <p xml:lang="ru">AnsibleOps — десктопное приложение на Rust + egui: запуск playbook с живым журналом,
+    ad-hoc команды, визуальный конструктор, граф задач, инвентарь, роли, GitOps,
+    compliance, планировщик, отчёты, Vault, Zabbix и read-only Web API.</p>
+  </description>
+  <provides>
+    <id>ansibleops.desktop</id>
+  </provides>
+  <url type="homepage">https://github.com/flytimopheev-sketch/ansibleops</url>
+  <url type="bugtracker">https://github.com/flytimopheev-sketch/ansibleops/issues</url>
+  <url type="help">https://github.com/flytimopheev-sketch/ansibleops/blob/main/docs/manual.html</url>
+  <launchable type="desktop-id">ansibleops.desktop</launchable>
+  <categories>
+    <category>Development</category>
+    <category>System</category>
+    <category>Utility</category>
+  </categories>
+  <keywords>
+    <keyword>ansible</keyword>
+    <keyword>terraform</keyword>
+    <keyword>devops</keyword>
+    <keyword>automation</keyword>
+    <keyword>inventory</keyword>
+  </keywords>
+  <releases>
+    <release version="1.4.0" date="2026-12-20"/>
+  </releases>
+  <screenshots>
+    <screenshot type="default">
+      <image type="source">https://github.com/flytimopheev-sketch/ansibleops/raw/main/docs/screenshot.png</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer_name>flytimopheev</developer_name>
+</component>

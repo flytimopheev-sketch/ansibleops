@@ -5,25 +5,39 @@ on:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+  workflow_dispatch:
+
+# Отменяем устаревшие запуски для PR — экономим минуты CI.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  # MSRV проекта — см. Cargo.toml (rust-version)
+  MSRV: "1.88"
 
 jobs:
   fmt:
     name: Formatting
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-      - run: cargo fmt --all -- --check
+      - name: Check formatting
+        run: cargo fmt --all -- --check
 
   clippy:
     name: Clippy
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -33,12 +47,14 @@ jobs:
       - name: Install system deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y libx11-dev libxcb1-dev libgl1-mesa-dev
-      - run: cargo clippy --all-targets -- -D warnings
+          sudo apt-get install -y libx11-dev libxcb1-dev libgl1-mesa-dev libxkbcommon-dev
+      - name: Clippy
+        run: cargo clippy --all-targets --all-features --locked -- -D warnings
 
   check:
     name: Check (build)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -46,12 +62,14 @@ jobs:
       - name: Install system deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y libx11-dev libxcb1-dev libgl1-mesa-dev
-      - run: cargo check --all-targets
+          sudo apt-get install -y libx11-dev libxcb1-dev libgl1-mesa-dev libxkbcommon-dev
+      - name: Cargo check
+        run: cargo check --all-targets --all-features --locked
 
   test:
     name: Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -59,13 +77,57 @@ jobs:
       - name: Install system deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y libx11-dev libxcb1-dev libgl1-mesa-dev
-      - run: cargo test --all
+          sudo apt-get install -y libx11-dev libxcb1-dev libgl1-mesa-dev libxkbcommon-dev
+      - name: Cargo test
+        run: cargo test --all --locked
+
+  msrv:
+    name: MSRV (1.88)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.MSRV }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: msrv-${{ env.MSRV }}
+      - name: Install system deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxcb1-dev libgl1-mesa-dev libxkbcommon-dev
+      - name: Check on MSRV
+        run: cargo check --all-targets --locked
+
+  audit:
+    name: Security audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@cargo-audit
+      - name: Cargo audit
+        run: cargo audit --deny warnings
+
+  deny:
+    name: cargo-deny
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check
+          arguments: --all-features
+          log-level: warn
 
   build:
     name: Build (release)
     runs-on: ubuntu-latest
-    needs: [fmt, clippy, check]
+    needs: [fmt, clippy, check, test]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -73,9 +135,15 @@ jobs:
       - name: Install system deps
         run: |
           sudo apt-get update
-          sudo apt-get install -y libx11-dev libxcb1-dev libgl1-mesa-dev
-      - run: cargo build --release
+          sudo apt-get install -y libx11-dev libxcb1-dev libgl1-mesa-dev libxkbcommon-dev
+      - name: Build release
+        run: cargo build --release --locked
+      - name: Smoke test --help / --version
+        run: |
+          ./target/release/ansibleops --help
+          ./target/release/ansibleops --version
       - uses: actions/upload-artifact@v4
         with:
           name: ansibleops-linux-x86_64
           path: target/release/ansibleops
+          retention-days: 14
