@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 env:
-  CARGO_TERM_COLOR: always
+  CARGO_TERM_COLOR: never
   RUSTFLAGS: -D warnings
   # MSRV проекта — см. Cargo.toml (rust-version)
   MSRV: "1.88"
@@ -27,19 +27,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
       - name: Check formatting
-        run: cargo fmt --all -- --check
+        run: bash .github/scripts/run-check.sh cargo fmt --all -- --check
 
   clippy:
     name: Clippy
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
@@ -49,14 +49,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libx11-dev libxcb1-dev libgl1-mesa-dev libxkbcommon-dev
       - name: Clippy
-        run: cargo clippy --all-targets --all-features --locked -- -D warnings
+        run: bash .github/scripts/run-check.sh cargo clippy --all-targets --all-features --locked -- -D warnings
 
   check:
     name: Check (build)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Install system deps
@@ -64,14 +64,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libx11-dev libxcb1-dev libgl1-mesa-dev libxkbcommon-dev
       - name: Cargo check
-        run: cargo check --all-targets --all-features --locked
+        run: bash .github/scripts/run-check.sh cargo check --all-targets --all-features --locked
 
   test:
     name: Tests
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Install system deps
@@ -79,14 +79,14 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libx11-dev libxcb1-dev libgl1-mesa-dev libxkbcommon-dev
       - name: Cargo test
-        run: cargo test --all --locked
+        run: bash .github/scripts/run-check.sh cargo test --all --locked
 
   msrv:
     name: MSRV (1.88)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.MSRV }}
@@ -98,25 +98,25 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libx11-dev libxcb1-dev libgl1-mesa-dev libxkbcommon-dev
       - name: Check on MSRV
-        run: cargo check --all-targets --locked
+        run: bash .github/scripts/run-check.sh cargo check --all-targets --locked
 
   audit:
     name: Security audit
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@cargo-audit
       - name: Cargo audit
-        run: cargo audit --deny warnings
+        run: bash .github/scripts/run-check.sh cargo audit --deny warnings
 
   deny:
     name: cargo-deny
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check
@@ -129,7 +129,7 @@ jobs:
     needs: [fmt, clippy, check, test]
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Install system deps
@@ -137,11 +137,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libx11-dev libxcb1-dev libgl1-mesa-dev libxkbcommon-dev
       - name: Build release
-        run: cargo build --release --locked
+        run: bash .github/scripts/run-check.sh cargo build --release --locked
       - name: Smoke test --help / --version
         run: |
-          ./target/release/ansibleops --help
-          ./target/release/ansibleops --version
+          binary=./target/release/ansibleops
+          "$binary" --help | grep -F -- '--theme'
+          version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml)
+          test "$("$binary" --version)" = "AnsibleOps $version"
+          if "$binary" --theme invalid > /tmp/ansibleops-cli-error 2>&1; then
+            exit 1
+          else
+            test "$?" -eq 2
+          fi
+          grep -F 'Неизвестная тема' /tmp/ansibleops-cli-error
       - uses: actions/upload-artifact@v4
         with:
           name: ansibleops-linux-x86_64
